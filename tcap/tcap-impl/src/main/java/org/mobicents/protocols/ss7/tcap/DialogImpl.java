@@ -217,10 +217,12 @@ public class DialogImpl implements Dialog {
 
     public void release() {
         // a copy: setState(Idle) ends the invoke, which removes it from operationsSent
-        for (InvokeImpl invokeImpl : new ArrayList<>(this.operationsSent)) {
-            invokeImpl.setState(OperationState.Idle);
-            // Dialog release does not notify invoke timeout listeners.
-            // operationTimedOut(invokeImpl);
+        if (!this.operationsSent.isEmpty()) {
+            for (InvokeImpl invokeImpl : new ArrayList<>(this.operationsSent)) {
+                invokeImpl.setState(OperationState.Idle);
+                // Dialog release does not notify invoke timeout listeners.
+                // operationTimedOut(invokeImpl);
+            }
         }
 
         this.setState(TRPseudoState.Expunged);
@@ -429,12 +431,7 @@ public class DialogImpl implements Dialog {
      */
     private boolean addIncomingInvokeId(Integer invokeId) {
         synchronized (this.incomingInvokeList) {
-            if (this.incomingInvokeList.contains(invokeId))
-                return false;
-            else {
-                this.incomingInvokeList.add(invokeId);
-                return true;
-            }
+            return this.incomingInvokeList.add(invokeId);
         }
     }
 
@@ -1500,7 +1497,7 @@ public class DialogImpl implements Dialog {
             return null;
         }
 
-        List<Component> resultingIndications = new ArrayList<>();
+        List<Component> resultingIndications = new ArrayList<>(components.size());
         for (Component ci : components) {
             Integer invokeId;
             if (ci.getType() == ComponentType.Invoke)

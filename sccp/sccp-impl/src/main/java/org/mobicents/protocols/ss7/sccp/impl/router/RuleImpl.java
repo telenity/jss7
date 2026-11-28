@@ -299,7 +299,7 @@ public class RuleImpl implements Rule, Serializable {
         if (address.getGlobalTitle() == null)
             return false;
         GlobalTitle patternGT = pattern.getGlobalTitle();
-        char[] addressDigitsChars = address.getGlobalTitle().getDigits().toCharArray();
+        String addressDigits = address.getGlobalTitle().getDigits();
         switch (addressIndicator.getGlobalTitleIndicator()) {
             case GLOBAL_TITLE_INCLUDES_NATURE_OF_ADDRESS_INDICATOR_ONLY:
                 GT0001 gt = (GT0001) address.getGlobalTitle();
@@ -320,7 +320,7 @@ public class RuleImpl implements Rule, Serializable {
                 }
 
                 // digits must match
-                if (!matchPattern(addressDigitsChars, this.patternDigitsChars)) {
+                if (!matchPattern(addressDigits, this.patternDigitsChars)) {
                     if (logger.isInfoEnabled()) {
                         logger.info(String.format("digits didn't match. Pattern digits=%s Address Digits=%s Return  False", patternGT.getDigits(), gt.getDigits()));
                     }
@@ -357,7 +357,7 @@ public class RuleImpl implements Rule, Serializable {
                 }
 
                 // digits must match
-                if (!matchPattern(addressDigitsChars, this.patternDigitsChars)) {
+                if (!matchPattern(addressDigits, this.patternDigitsChars)) {
                     if (logger.isInfoEnabled()) {
                         logger.info(String.format("digits didn't match. Pattern digits=%s Address Digits=%s Return  False", patternGT.getDigits(), gt1.getDigits()));
                     }
@@ -404,7 +404,7 @@ public class RuleImpl implements Rule, Serializable {
                 }
 
                 // digits must match
-                if (!matchPattern(addressDigitsChars, this.patternDigitsChars)) {
+                if (!matchPattern(addressDigits, this.patternDigitsChars)) {
                     if (logger.isInfoEnabled()) {
                         logger.info(String.format("digits didn't match. Pattern digits=%s Address Digits=%s Return  False", patternGT.getDigits(), gt2.getDigits()));
                     }
@@ -433,7 +433,7 @@ public class RuleImpl implements Rule, Serializable {
                 }
 
                 // digits must match
-                if (!matchPattern(addressDigitsChars, this.patternDigitsChars)) {
+                if (!matchPattern(addressDigits, this.patternDigitsChars)) {
                     if (logger.isInfoEnabled()) {
                         logger.info(String.format("digits didn't match. Pattern digits=%s Address Digits=%s Return  False", patternGT.getDigits(), gt3.getDigits()));
                     }
@@ -525,11 +525,11 @@ public class RuleImpl implements Rule, Serializable {
         return translatedDigits.toString();
     }
 
-    private boolean matchPattern(char[] digits, char[] pattern) {
+    private boolean matchPattern(String digits, char[] pattern) {
         int j = 0;
         for (int i = 0; i < pattern.length; i++) {
 
-            if (j >= digits.length) {
+            if (j >= digits.length()) {
                 // Pattern has more digits to match than digits;
 
                 //special case where pattern can be xxxxx/* and digits are xxxxx so this should match.
@@ -551,14 +551,14 @@ public class RuleImpl implements Rule, Serializable {
                 j++;
             } else if (pattern[i] == CHAR_MASK_SEPARATOR) {
                 continue;
-            } else if (pattern[i] != digits[j]) {
+            } else if (pattern[i] != digits.charAt(j)) {
                 return false;
             } else {
                 j++;
             }
         }
 
-        if (j == digits.length) {
+        if (j == digits.length()) {
             // We compared all the digits and all of them matched, this Rule
             // matches.
             return true;

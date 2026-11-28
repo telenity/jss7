@@ -86,6 +86,16 @@ public class MalformedMessageTest extends SccpHarness {
     }
 
     @Test
+    public void emptyPayloadIsDroppedAsMalformed() {
+        receive(new byte[0]);
+
+        LoggingEvent e = onlyEvent(Level.WARN);
+        assertTrue(e.getRenderedMessage().startsWith("Dropped malformed SCCP message from opc=" + getStack2PC()));
+        assertTrue(e.getRenderedMessage().contains("EOFException"));
+        assertEquals(null, e.getThrowableInformation());
+    }
+
+    @Test
     public void localRuntimeErrorIsLoggedWithStackTraceNotAsMalformed() throws Exception {
         // Fault injection: a routing bug inside the receive path (listener errors are already caught by routing).
         java.lang.reflect.Field providerField = SccpStackImpl.class.getDeclaredField("sccpProvider");

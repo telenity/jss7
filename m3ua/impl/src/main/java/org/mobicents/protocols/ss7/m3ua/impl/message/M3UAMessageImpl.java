@@ -44,7 +44,12 @@ public abstract class M3UAMessageImpl implements M3UAMessage {
     private String message;
     protected Map<Short, Parameter> parameters = new LinkedHashMap<>();
 
-    private final ParameterFactoryImpl factory = new ParameterFactoryImpl();
+    // stateless, so one instance serves every message
+    private static final ParameterFactoryImpl FACTORY = new ParameterFactoryImpl();
+
+    // boxed keys outside the Short cache (-128..127), reused instead of autoboxing per put/get
+    protected static final Short PROTOCOL_DATA_KEY = Parameter.Protocol_Data;
+    protected static final Short NETWORK_APPEARANCE_KEY = Parameter.Network_Appearance;
 
     public M3UAMessageImpl(String message) {
         this.message = message;
@@ -87,7 +92,9 @@ public abstract class M3UAMessageImpl implements M3UAMessage {
 
             byte[] value = new byte[len - 4];
             data.readBytes(value);
-            parameters.put(tag, factory.createParameter(tag, value));
+            Short key = tag == Parameter.Protocol_Data ? PROTOCOL_DATA_KEY
+                    : tag == Parameter.Network_Appearance ? NETWORK_APPEARANCE_KEY : Short.valueOf(tag);
+            parameters.put(key, FACTORY.createParameter(tag, value));
 
             // The Parameter Length does not include any padding octets. We have
             // to consider padding here

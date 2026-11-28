@@ -25,6 +25,7 @@ package org.mobicents.protocols.ss7.sccp.impl.message;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 
 import org.apache.log4j.Level;
@@ -326,34 +327,21 @@ public abstract class SccpDataNoticeTemplateMessageImpl extends SccpSegmentableM
                 return new EncodingResultData(EncodingResult.ReturnFailure, null, null, ReturnCauseValue.SEG_NOT_SUPPORTED);
             }
 
-            ByteArrayOutputStream out = new ByteArrayOutputStream(fieldsLen + bf.length);
-
             if (isServiceMessage)
                 this.type = SccpMessage.MESSAGE_TYPE_UDTS;
             else
                 this.type = SccpMessage.MESSAGE_TYPE_UDT;
-            out.write(this.type);
-            out.write(this.getSecondParamaterData());
+            byte[] secondParam = this.getSecondParamaterData();
 
-            int len = 3;
-            out.write(len);
+            // sized exactly, filled in place: no stream buffer and no toByteArray() copy
+            byte[] out = new byte[1 + secondParam.length + 3 + 1 + cdp.length + 1 + cnp.length + 1 + bf.length];
+            ByteBuffer.wrap(out).put((byte) this.type).put(secondParam)
+                    .put((byte) 3).put((byte) (cdp.length + 3)).put((byte) (cdp.length + 3 + cnp.length))
+                    .put((byte) cdp.length).put(cdp)
+                    .put((byte) cnp.length).put(cnp)
+                    .put((byte) bf.length).put(bf);
 
-            len = (cdp.length + 3);
-            out.write(len);
-
-            len += (cnp.length);
-            out.write(len);
-
-            out.write((byte) cdp.length);
-            out.write(cdp);
-
-            out.write((byte) cnp.length);
-            out.write(cnp);
-
-            out.write((byte) bf.length);
-            out.write(bf);
-
-            return new EncodingResultData(EncodingResult.Success, out.toByteArray(), null, null);
+            return new EncodingResultData(EncodingResult.Success, out, null, null);
         } else if (longMessageRuleType == LongMessageRuleType.XudtEnabled) {
 
             // use XUDT / XUDTS

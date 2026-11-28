@@ -48,12 +48,12 @@ public class PayloadDataImpl extends M3UAMessageImpl implements PayloadData {
     }
 
     public NetworkAppearance getNetworkAppearance() {
-        return (NetworkAppearance) parameters.get(Parameter.Network_Appearance);
+        return (NetworkAppearance) parameters.get(NETWORK_APPEARANCE_KEY);
     }
 
     public void setNetworkAppearance(NetworkAppearance p) {
         if (p != null) {
-            parameters.put(Parameter.Network_Appearance, p);
+            parameters.put(NETWORK_APPEARANCE_KEY, p);
         }
     }
 
@@ -68,11 +68,11 @@ public class PayloadDataImpl extends M3UAMessageImpl implements PayloadData {
     }
 
     public ProtocolData getData() {
-        return (ProtocolDataImpl) parameters.get(Parameter.Protocol_Data);
+        return (ProtocolDataImpl) parameters.get(PROTOCOL_DATA_KEY);
     }
 
     public void setData(ProtocolData p) {
-        parameters.put(Parameter.Protocol_Data, p);
+        parameters.put(PROTOCOL_DATA_KEY, p);
     }
 
     public CorrelationId getCorrelationId() {
@@ -92,14 +92,14 @@ public class PayloadDataImpl extends M3UAMessageImpl implements PayloadData {
 
     @Override
     protected void encodeParams(ByteBuf buffer) {
-        if (parameters.containsKey(Parameter.Network_Appearance)) {
-            ((ParameterImpl) parameters.get(Parameter.Network_Appearance)).write(buffer);
+        if (parameters.containsKey(NETWORK_APPEARANCE_KEY)) {
+            ((ParameterImpl) parameters.get(NETWORK_APPEARANCE_KEY)).write(buffer);
         }
         if (parameters.containsKey(Parameter.Routing_Context)) {
             ((ParameterImpl) parameters.get(Parameter.Routing_Context)).write(buffer);
         }
-        if (parameters.containsKey(Parameter.Protocol_Data)) {
-            ((ParameterImpl) parameters.get(Parameter.Protocol_Data)).write(buffer);
+        if (parameters.containsKey(PROTOCOL_DATA_KEY)) {
+            ((ParameterImpl) parameters.get(PROTOCOL_DATA_KEY)).write(buffer);
         }
         if (parameters.containsKey(Parameter.Correlation_ID)) {
             ((ParameterImpl) parameters.get(Parameter.Correlation_ID)).write(buffer);

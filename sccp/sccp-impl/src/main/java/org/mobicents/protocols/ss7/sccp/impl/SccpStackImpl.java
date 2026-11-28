@@ -23,7 +23,7 @@
 package org.mobicents.protocols.ss7.sccp.impl;
 
 import java.io.ByteArrayInputStream;
-import java.io.DataInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -685,9 +685,12 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
             }
 
             ByteArrayInputStream bais = new ByteArrayInputStream(mtp3Msg.getData());
-            DataInputStream in = new DataInputStream(bais);
-            int mt = in.readUnsignedByte();
-            msg = ((MessageFactoryImpl) sccpProvider.getMessageFactory()).createMessage(mt, mtp3Msg.getOpc(), mtp3Msg.getDpc(), mtp3Msg.getSls(), in);
+            int mt = bais.read();
+            if (mt < 0) {
+                // same as the former DataInputStream.readUnsignedByte() on an empty payload
+                throw new EOFException();
+            }
+            msg = ((MessageFactoryImpl) sccpProvider.getMessageFactory()).createMessage(mt, mtp3Msg.getOpc(), mtp3Msg.getDpc(), mtp3Msg.getSls(), bais);
 
             if (logger.isDebugEnabled()) {
                 logger.debug(String.format("Rx : SCCP message from MTP %s", msg));
