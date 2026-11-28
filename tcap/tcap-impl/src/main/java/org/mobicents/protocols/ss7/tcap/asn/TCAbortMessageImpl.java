@@ -23,7 +23,9 @@
 package org.mobicents.protocols.ss7.tcap.asn;
 
 import java.io.IOException;
+import java.math.BigInteger;
 
+import org.apache.log4j.Logger;
 import org.mobicents.protocols.asn.AsnException;
 import org.mobicents.protocols.asn.AsnInputStream;
 import org.mobicents.protocols.asn.AsnOutputStream;
@@ -38,6 +40,8 @@ import org.mobicents.protocols.ss7.tcap.asn.comp.TCAbortMessage;
  *
  */
 public class TCAbortMessageImpl implements TCAbortMessage {
+
+    private static final Logger logger = Logger.getLogger(TCAbortMessageImpl.class);
 
     private byte[] destTxId;
     private PAbortCauseType type;
@@ -147,7 +151,16 @@ public class TCAbortMessageImpl implements TCAbortMessage {
 
                 case _TAG_P:
                     // primitive?
-                    this.type = PAbortCauseType.getFromInt((int) localAis.readInteger());
+                    int cause = (int) localAis.readInteger();
+                    try {
+                        this.type = PAbortCauseType.getFromInt(cause);
+                    } catch (ParseException e) {
+                        // cause not defined in Q.773: still deliver the abort so the dialog is released
+                        // DTID printed like TCAPProviderImpl dialog ids; BigInteger so a malformed DTID cannot throw here
+                        logger.warn("TC-ABORT with non-standard P-AbortCause " + cause + " for dialog id "
+                                + new BigInteger(1, this.destTxId) + ", mapped to NoReasonGiven");
+                        this.type = PAbortCauseType.NoReasonGiven;
+                    }
                     break;
 
                 default:

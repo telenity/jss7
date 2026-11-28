@@ -39,6 +39,7 @@ import org.mobicents.protocols.ss7.tcap.api.TCAPSendException;
 import org.mobicents.protocols.ss7.tcap.api.tc.dialog.TRPseudoState;
 import org.mobicents.protocols.ss7.tcap.asn.TcapFactory;
 import org.mobicents.protocols.ss7.tcap.asn.UserInformation;
+import org.mobicents.protocols.ss7.tcap.asn.Utils;
 import org.mobicents.protocols.ss7.tcap.asn.comp.Invoke;
 import org.mobicents.protocols.ss7.tcap.asn.comp.PAbortCauseType;
 import org.junit.After;
@@ -153,6 +154,35 @@ public class TCAPAbnormalTest extends SccpHarness {
         server.compareEvents(serverExpectedEvents);
 
         assertEquals(client.pAbortCauseType, PAbortCauseType.NoCommonDialoguePortion);
+    }
+
+    /**
+     * TC-ABORT with a P-AbortCause not defined in Q.773 (34, seen from a peer in the field): the TC-user still gets the
+     * P-Abort (as NoReasonGiven) and the dialog is released.
+     */
+    @Test
+    public void nonStandardPAbortCauseTest() throws Exception {
+
+        long stamp = System.currentTimeMillis();
+        List<TestEvent> clientExpectedEvents = new ArrayList<>();
+        clientExpectedEvents.add(TestEvent.createReceivedEvent(EventType.PAbort, null, 0, stamp));
+        clientExpectedEvents.add(TestEvent.createReceivedEvent(EventType.DialogRelease, null, 1, stamp));
+
+        CountDownLatch latch = new CountDownLatch(1);
+        client.setDoneLatch(latch);
+
+        client.startClientDialog();
+        byte[] dtid = Utils.encodeTransactionId(client.dialog.getLocalDialogId());
+        byte[] abort = new byte[]{103, 9, 73, 4, dtid[0], dtid[1], dtid[2], dtid[3], 74, 1, 34};
+        SccpDataMessage message = this.sccpProvider2.getMessageFactory().createDataMessageClass1(peer1Address, peer2Address,
+                abort, 0, 0, false, null, null);
+        this.sccpProvider2.send(message);
+        latch.await(_LATCH_TIMEOUT, TimeUnit.MILLISECONDS);
+
+        client.compareEvents(clientExpectedEvents);
+        server.compareEvents(new ArrayList<TestEvent>());
+        assertEquals(PAbortCauseType.NoReasonGiven, client.pAbortCauseType);
+        assertEquals(0, ((TCAPProviderImpl) this.tcapStack1.getProvider()).getCurrentDialogsCount());
     }
 
     /**

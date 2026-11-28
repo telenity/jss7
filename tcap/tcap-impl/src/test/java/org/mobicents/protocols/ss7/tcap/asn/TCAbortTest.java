@@ -158,6 +158,19 @@ public class TCAbortTest {
         assertEquals(PAbortCauseType.AbnormalDialogue, impl.getPAbortCause());
     }
 
+    @Test
+    public void testDecodeUnknownPAbortCause() throws IOException, ParseException {
+        // P-AbortCause 34 is not defined in Q.773 (seen from a peer in the field)
+        AsnInputStream ais = new AsnInputStream(new byte[]{103, 9, 73, 4, 123, -91, 52, 19, 74, 1, 34});
+        assertEquals(TCAbortMessage._TAG, ais.readTag());
+
+        TCAbortMessageImpl impl = new TCAbortMessageImpl();
+        impl.decode(ais);
+
+        assertTrue(Arrays.equals(impl.getDestinationTransactionId(), getDestTrId()));
+        assertEquals(PAbortCauseType.NoReasonGiven, impl.getPAbortCause());
+    }
+
     public final static String dump(byte[] buff, int size, boolean asBits) {
         String s = "";
         for (int i = 0; i < size; i++) {
