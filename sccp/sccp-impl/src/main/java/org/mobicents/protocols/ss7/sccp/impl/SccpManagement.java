@@ -96,6 +96,8 @@ public class SccpManagement {
     // Keeps the time when the last SSP (after recdMsgForProhibitedSsn()) has
     // been sent
     private final Map<DpcSsn, Long> dpcSspSent = new HashMap<>();
+    // a congested SCCP repeats SSC every 8th message (Q.714 5.2.7.1): log once per 10 s and affected PC
+    private final LogThrottle sscLog = new LogThrottle(10000);
 
     private final String name;
 
@@ -198,8 +200,15 @@ public class SccpManagement {
                 }
                 break;
             case SSC:
-                if (logger.isEnabledFor(Level.WARN)) {
-                    logger.warn("Received SSC. SSC not yet implemented, dropping message");
+                // not implemented: dropped. Q.713 Table 25: congestion level in bits 1-4 of the octet after the SMI
+                if (logger.isEnabledFor(Level.WARN) && sscLog.allow(affectedPc)) {
+                    int congestionLevel = 0;
+                    if (data.length > 5) {
+                        congestionLevel = data[5] & 0x0f;
+                    }
+                    logger.warn(String.format(
+                            "Rx : SSC, Affected SSN=%d, Affected PC=%d, Subsystem Multiplicity Ind=%d Congestion Level=%d SeqControl=%d",
+                            affectedSsn, affectedPc, subsystemMultiplicity, congestionLevel, message.getSls()));
                 }
                 break;
             default:

@@ -109,6 +109,11 @@ public class Mtp3UserPartImpl extends Mtp3UserPartBaseImpl {
         this.sendStatusMessageToLocalUser(msg);
     }
 
+    public void sendStatusMessageToLocalUser(int affectedDpc, Mtp3StatusCause cause, int congestionLevel, int userPart) {
+        Mtp3StatusPrimitive msg = new Mtp3StatusPrimitive(affectedDpc, cause, congestionLevel, userPart);
+        this.sendStatusMessageToLocalUser(msg);
+    }
+
     public List<Mtp3TransferPrimitive> getMessages() {
         return messages;
     }

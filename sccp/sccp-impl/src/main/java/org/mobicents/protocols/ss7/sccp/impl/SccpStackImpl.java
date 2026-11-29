@@ -39,6 +39,7 @@ import org.mobicents.protocols.ss7.indicator.RoutingIndicator;
 import org.mobicents.protocols.ss7.mtp.Mtp3;
 import org.mobicents.protocols.ss7.mtp.Mtp3PausePrimitive;
 import org.mobicents.protocols.ss7.mtp.Mtp3ResumePrimitive;
+import org.mobicents.protocols.ss7.mtp.Mtp3StatusCause;
 import org.mobicents.protocols.ss7.mtp.Mtp3StatusPrimitive;
 import org.mobicents.protocols.ss7.mtp.Mtp3TransferPrimitive;
 import org.mobicents.protocols.ss7.mtp.Mtp3UserPart;
@@ -131,6 +132,11 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
     private AtomicInteger selectorCounter = new AtomicInteger();
 
     private boolean rspProhibitedByDefault;
+
+    // MTP-STATUS is logged at most once per interval and DPC: congestion can come once per 8 MSUs
+    // to a DPC (Q.704 11.2.3.1), user part unavailable once per MSU to an unavailable SCCP
+    private final LogThrottle congLog = new LogThrottle(10000);
+    private final LogThrottle unavailLog = new LogThrottle(100);
 
     public SccpStackImpl(String name) {
         this.name = name;
@@ -620,7 +626,20 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
     }
 
     public void onMtp3StatusMessage(Mtp3StatusPrimitive msg) {
-        logger.warn(String.format("Rx : %s", msg));
+        // user part unavailable for another user part (e.g. ISUP): not about the SCCP (Q.714 5.2.2)
+        if (msg.getUserPart() >= 0 && msg.getUserPart() != Mtp3._SI_SERVICE_SCCP) {
+            if (logger.isDebugEnabled()) {
+                logger.debug(String.format("Rx : %s, not for SCCP, ignored", msg));
+            }
+            return;
+        }
+        LogThrottle throttle = unavailLog;
+        if (msg.getCause() == Mtp3StatusCause.SignallingNetworkCongested) {
+            throttle = congLog;
+        }
+        if (throttle.allow(msg.getAffectedDpc())) {
+            logger.warn(String.format("Rx : %s", msg));
+        }
         if (this.state != State.RUNNING) {
             logger.error("Cannot consume MTP3 STATUS message as SCCP stack is not RUNNING");
             return;

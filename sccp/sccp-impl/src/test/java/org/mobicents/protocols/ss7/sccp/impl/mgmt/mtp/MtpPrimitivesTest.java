@@ -170,6 +170,17 @@ public class MtpPrimitivesTest extends SccpHarness {
         assertTrue("U2 received bad message", u2.check());
     }
 
+    /** Q.714 5.2.2 is about an unavailable SCCP: user part unavailable for ISUP (5) must not mark the remote SCCP. */
+    @Test
+    public void testStatusForOtherUserPartIgnored() throws Exception {
+        this.mtp3UserPart1.sendStatusMessageToLocalUser(getStack2PC(), Mtp3StatusCause.UserPartUnavailability_InaccessibleRemoteUser, 0, 5);
+        this.mtp3UserPart1.sendStatusMessageToLocalUser(getStack2PC(), Mtp3StatusCause.UserPartUnavailability_InaccessibleRemoteUser, 0, 3);
+
+        Thread.sleep(500);
+        SccpStackImplProxy stack = (SccpStackImplProxy) sccpStack1;
+        assertEquals("only the SCCP one reaches SCCP management", 1, stack.getManagementProxy().getMtp3Messages().size());
+    }
+
     @Test
     public void testStatus_1() throws Exception {
 
