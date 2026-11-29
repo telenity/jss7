@@ -37,11 +37,18 @@ public class Mtp3StatusPrimitive extends Mtp3Primitive {
      * Many networks use only a single level of congestion (that is, 1). <br/>
      */
     private int congestionLevel;
+    // user part unavailable: service indicator of that user part (RFC 4666 3.4.5 User Identity, 3 = SCCP); -1 if not known
+    private int userPart = -1;
 
     public Mtp3StatusPrimitive(int affectedDpc, Mtp3StatusCause cause, int congestionLevel) {
         super(STATUS, affectedDpc);
         this.cause = cause;
         this.congestionLevel = congestionLevel;
+    }
+
+    public Mtp3StatusPrimitive(int affectedDpc, Mtp3StatusCause cause, int congestionLevel, int userPart) {
+        this(affectedDpc, cause, congestionLevel);
+        this.userPart = userPart;
     }
 
     public Mtp3StatusCause getCause() {
@@ -52,16 +59,24 @@ public class Mtp3StatusPrimitive extends Mtp3Primitive {
         return this.congestionLevel;
     }
 
+    public int getUserPart() {
+        return this.userPart;
+    }
+
     @Override
     public String toString() {
 
         StringBuilder sb = new StringBuilder();
         sb.append("MTP-STATUS: AffectedDpc=");
         sb.append(this.affectedDpc);
-        sb.append("Cause=");
+        sb.append(" Cause=");
         sb.append(this.cause.toString());
-        sb.append("CongLevel=");
+        sb.append(" CongLevel=");
         sb.append(this.congestionLevel);
+        if (this.userPart >= 0) {
+            sb.append(" UserPart=");
+            sb.append(this.userPart);
+        }
 
         return sb.toString();
     }

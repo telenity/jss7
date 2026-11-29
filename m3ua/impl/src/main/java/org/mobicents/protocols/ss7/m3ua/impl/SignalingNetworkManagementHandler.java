@@ -90,26 +90,40 @@ public class SignalingNetworkManagementHandler extends MessageHandler {
                 } else if ("DUNA".equals(type)) {
                     routes.onDestinationUnavailable(pc, asImpl);
                 } else if ("SCON".equals(type)) {
-                    int cong = 0;
-                    if (msg instanceof SignallingCongestion) {
-                        CongestedIndication ci = ((SignallingCongestion) msg).getCongestedIndication();
-                        if (ci != null && ci.getCongestionLevel() != null) {
-                            cong = ci.getCongestionLevel().getLevel();
-                        }
+                    // RFC 4666 3.4.4: no Congestion Indications = method without levels (ITU international), congested
+                    int cong = 1;
+                    CongestedIndication ci = ((SignallingCongestion) msg).getCongestedIndication();
+                    if (ci != null && ci.getCongestionLevel() != null) {
+                        cong = ci.getCongestionLevel().getLevel();
                     }
                     Mtp3StatusPrimitive mtpStatus = new Mtp3StatusPrimitive(pc, Mtp3StatusCause.SignallingNetworkCongested, cong);
                     asImpl.getM3UAManagement().sendStatusMessageToLocalUser(mtpStatus);
                 }
             }
             if ("DUPU".equals(type)) {
-                int cause = 0;
-                if (msg instanceof DestinationUPUnavailable) {
-                    UserCause uc = ((DestinationUPUnavailable) msg).getUserCause();
-                    if (uc != null) cause = uc.getCause();
+                UserCause uc = ((DestinationUPUnavailable) msg).getUserCause();
+                int dupuCause = 0;
+                int userPart = -1;
+                if (uc != null) {
+                    dupuCause = uc.getCause();
+                    userPart = uc.getUser();
                 }
-                Mtp3StatusPrimitive mtpStatus = new Mtp3StatusPrimitive(pc, Mtp3StatusCause.getMtp3StatusCause(cause), 0);
+                // each MTP3 user checks the user part itself, as it does the SI of a transfer message
+                Mtp3StatusPrimitive mtpStatus = new Mtp3StatusPrimitive(pc, toMtp3StatusCause(dupuCause), 0, userPart);
                 asImpl.getM3UAManagement().sendStatusMessageToLocalUser(mtpStatus);
             }
+        }
+    }
+
+    /** RFC 4666 3.4.5 Unavailability Cause to the MTP-STATUS cause; a value the RFC does not define counts as Unknown. */
+    private static Mtp3StatusCause toMtp3StatusCause(int dupuCause) {
+        switch (dupuCause) {
+            case 1: // Unequipped Remote User
+                return Mtp3StatusCause.UserPartUnavailability_UnequippedRemoteUser;
+            case 2: // Inaccessible Remote User
+                return Mtp3StatusCause.UserPartUnavailability_InaccessibleRemoteUser;
+            default: // 0 Unknown
+                return Mtp3StatusCause.UserPartUnavailability_Unknown;
         }
     }
 

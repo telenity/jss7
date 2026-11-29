@@ -23,6 +23,7 @@ import org.mobicents.protocols.ss7.m3ua.message.MessageClass;
 import org.mobicents.protocols.ss7.m3ua.message.MessageType;
 import org.mobicents.protocols.ss7.m3ua.message.ssnm.SignallingCongestion;
 import org.mobicents.protocols.ss7.m3ua.parameter.*;
+import org.mobicents.protocols.ss7.m3ua.parameter.CongestedIndication.CongestionLevel;
 import org.mobicents.protocols.ss7.mtp.*;
 import org.junit.After;
 import org.junit.Before;
@@ -257,6 +258,14 @@ public class MultipleAspTest {
         assertEquals(mtp3UserPartListener.getReceivedData().size(), 5);
         assertNotNull(mtp3UserPartListener.getMtp3StatusPrimitive());
         assertEquals(mtp3UserPartListener.getMtp3StatusPrimitive().getAffectedDpc(), DPC1);
+        // RFC 4666 3.4.4: SCON without Congestion Indications is the ITU international method, i.e. congested
+        assertEquals(mtp3UserPartListener.getMtp3StatusPrimitive().getCongestionLevel(), 1);
+
+        // SCON(level 0), as STPs send in answer to DAUD, keeps level 0
+        mtp3UserPartListener.reset();
+        client.sendSconFromStp1(DPC1, CongestionLevel.UNDEFINED);
+        waitFor("STATUS", () -> mtp3UserPartListener.getMtp3StatusPrimitive() != null);
+        assertEquals(mtp3UserPartListener.getMtp3StatusPrimitive().getCongestionLevel(), 0);
     }
 
     @Test
@@ -289,6 +298,29 @@ public class MultipleAspTest {
         assertEquals(mtp3UserPartListener.getReceivedData().size(), 5);
         assertNotNull(mtp3UserPartListener.getMtp3StatusPrimitive());
         assertEquals(mtp3UserPartListener.getMtp3StatusPrimitive().getAffectedDpc(), DPC1);
+        // RFC 4666 3.4.5: cause 0 is Unknown, not congestion
+        assertEquals(Mtp3StatusCause.UserPartUnavailability_Unknown, mtp3UserPartListener.getMtp3StatusPrimitive().getCause());
+
+        // the user part (5 ISUP) is passed up as is; the MTP3 user decides whether it is concerned
+        mtp3UserPartListener.reset();
+        client.sendDupuFromStp1(DPC1, 5, 1);
+        waitFor("STATUS", () -> mtp3UserPartListener.getMtp3StatusPrimitive() != null);
+        assertEquals(Mtp3StatusCause.UserPartUnavailability_UnequippedRemoteUser,
+                mtp3UserPartListener.getMtp3StatusPrimitive().getCause());
+        assertEquals(5, mtp3UserPartListener.getMtp3StatusPrimitive().getUserPart());
+
+        mtp3UserPartListener.reset();
+        client.sendDupuFromStp1(DPC1, 3, 2);
+        waitFor("STATUS", () -> mtp3UserPartListener.getMtp3StatusPrimitive() != null);
+        assertEquals(Mtp3StatusCause.UserPartUnavailability_InaccessibleRemoteUser,
+                mtp3UserPartListener.getMtp3StatusPrimitive().getCause());
+        assertEquals(3, mtp3UserPartListener.getMtp3StatusPrimitive().getUserPart());
+
+        // a cause beyond RFC 4666 is reported as Unknown, not as a null cause
+        mtp3UserPartListener.reset();
+        client.sendDupuFromStp1(DPC1, 3, 7);
+        waitFor("STATUS", () -> mtp3UserPartListener.getMtp3StatusPrimitive() != null);
+        assertEquals(Mtp3StatusCause.UserPartUnavailability_Unknown, mtp3UserPartListener.getMtp3StatusPrimitive().getCause());
     }
 
     @Test
@@ -656,6 +688,10 @@ public class MultipleAspTest {
         }
 
         public void sendSconFromStp1(int dpc) {
+            sendSconFromStp1(dpc, null);
+        }
+
+        public void sendSconFromStp1(int dpc, CongestionLevel level) {
             MessageFactoryImpl messageFactory = new MessageFactoryImpl();
             ByteBuf byteBuf = Unpooled.buffer();
 
@@ -663,6 +699,9 @@ public class MultipleAspTest {
                     MessageClass.SIGNALING_NETWORK_MANAGEMENT, MessageType.SIGNALING_CONGESTION);
             AffectedPointCode afpc = factory.createAffectedPointCode(new int[]{dpc}, new short[]{0});
             msg.setAffectedPointCodes(afpc);
+            if (level != null) {
+                msg.setCongestedIndication(factory.createCongestedIndication(level));
+            }
             msg.encode(byteBuf);
 
             localAspFactoryStp1.processPayload(IpChannelType.TCP, byteBuf);
@@ -682,6 +721,10 @@ public class MultipleAspTest {
         }
 
         public void sendDupuFromStp1(int dpc) {
+            sendDupuFromStp1(dpc, 3, 0);
+        }
+
+        public void sendDupuFromStp1(int dpc, int user, int cause) {
             MessageFactoryImpl messageFactory = new MessageFactoryImpl();
             ByteBuf byteBuf = Unpooled.buffer();
 
@@ -689,7 +732,7 @@ public class MultipleAspTest {
                     MessageClass.SIGNALING_NETWORK_MANAGEMENT, MessageType.DESTINATION_USER_PART_UNAVAILABLE);
             AffectedPointCode afpc = factory.createAffectedPointCode(new int[]{dpc}, new short[]{0});
             msg.setAffectedPointCode(afpc);
-            UserCauseImpl usrCa = (UserCauseImpl) factory.createUserCause(5, 0);
+            UserCauseImpl usrCa = (UserCauseImpl) factory.createUserCause(user, cause);
             msg.setUserCause(usrCa);
             msg.encode(byteBuf);
 

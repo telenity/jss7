@@ -499,7 +499,8 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
 
             this.association.send(payloadData);
         } catch (Throwable e) {
-            logger.error(String.format("Error while trying to send PayloadData to SCTP layer. M3UAMessage=%s", message), e);
+            // a broken association fails every message: no stack trace per message
+            logger.error(String.format("Error while trying to send PayloadData to SCTP layer. M3UAMessage=%s: %s", message, e));
             ReferenceCountUtil.release(byteBuf);
         }
     }
