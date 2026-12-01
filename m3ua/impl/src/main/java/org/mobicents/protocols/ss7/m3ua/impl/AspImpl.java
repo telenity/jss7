@@ -200,6 +200,13 @@ public class AspImpl implements XMLSerializable, Asp {
                 AspState.DOWN_SENT.toString());
 
         this.localFSM.createTransition(TransitionState.COMM_DOWN, AspState.ACTIVE.toString(), AspState.DOWN.toString());
+        // An ASP Up Ack while ACTIVE: the peer took a late ASP Up (e.g. one re-sent while it was not answering) and,
+        // RFC 4666 4.3.4.1, has this ASP INACTIVE now. Start over from there as on any ASP Up Ack: activate, or stay
+        // inactive for Override with another ASP active.
+        this.localFSM.createTransition(TransitionState.ASP_ACTIVE_SENT, AspState.ACTIVE.toString(),
+                AspState.ACTIVE_SENT.toString());
+        this.localFSM.createTransition(TransitionState.ASP_INACTIVE, AspState.ACTIVE.toString(),
+                AspState.INACTIVE.toString());
         // .setHandler(new AspTransActToDwn(this, this.fsm));
 
         // ******************************************************************/

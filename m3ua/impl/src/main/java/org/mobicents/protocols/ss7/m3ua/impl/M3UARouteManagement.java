@@ -384,7 +384,7 @@ public class M3UARouteManagement {
                 return;
             }
             row.mtp3Status = Mtp3Primitive.PAUSE;
-            this.m3uaManagement.sendPauseMessageToLocalUser(new Mtp3PausePrimitive(dpc));
+            this.m3uaManagement.deliverToLocalUser(new Mtp3PausePrimitive(dpc));
         }
     }
 
@@ -402,7 +402,7 @@ public class M3UARouteManagement {
                 }
             }
             if (resume) {
-                this.m3uaManagement.sendResumeMessageToLocalUser(new Mtp3ResumePrimitive(dpc));
+                this.m3uaManagement.deliverToLocalUser(new Mtp3ResumePrimitive(dpc));
             }
         }
     }
@@ -523,7 +523,7 @@ public class M3UARouteManagement {
             } else if (row.mtp3Status == Mtp3Primitive.RESUME && !row.isReachableViaActiveAs()) {
                 // the removed AS was the last usable path, e.g. the remaining one has sent DUNA
                 row.mtp3Status = Mtp3Primitive.PAUSE;
-                this.m3uaManagement.sendPauseMessageToLocalUser(new Mtp3PausePrimitive(dpc));
+                this.m3uaManagement.deliverToLocalUser(new Mtp3PausePrimitive(dpc));
             }
         }
     }

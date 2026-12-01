@@ -34,7 +34,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 import javolution.util.FastList;
@@ -71,6 +73,7 @@ import org.mobicents.protocols.ss7.m3ua.parameter.ProtocolData;
 import org.mobicents.protocols.ss7.m3ua.parameter.RoutingContext;
 import org.mobicents.protocols.ss7.m3ua.parameter.TrafficModeType;
 import org.mobicents.protocols.ss7.mtp.Mtp3PausePrimitive;
+import org.mobicents.protocols.ss7.mtp.Mtp3Primitive;
 import org.mobicents.protocols.ss7.mtp.Mtp3ResumePrimitive;
 import org.mobicents.protocols.ss7.mtp.Mtp3StatusPrimitive;
 import org.mobicents.protocols.ss7.mtp.Mtp3TransferPrimitive;
@@ -908,6 +911,37 @@ public class M3UAManagementImpl extends Mtp3UserPartBaseImpl implements M3UAMana
 
     public void sendStatusMessageToLocalUser(Mtp3StatusPrimitive msg) {
         super.sendStatusMessageToLocalUser(msg);
+    }
+
+    // PAUSE, RESUME and STATUS come from AS state transitions and the route lock: send*MessageToLocalUser, which a
+    // subclass may override with slow work, runs on one thread, in order, outside them. ponytail: never shut down, the
+    // thread exits after a minute idle.
+    private final ThreadPoolExecutor mtpStateDelivery = new ThreadPoolExecutor(1, 1, 60, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<Runnable>(), r -> {
+                Thread t = new Thread(r, "M3UA-MtpStateDelivery");
+                t.setDaemon(true);
+                return t;
+            });
+    {
+        mtpStateDelivery.allowCoreThreadTimeOut(true);
+    }
+
+    void deliverToLocalUser(Mtp3Primitive msg) {
+        mtpStateDelivery.execute(() -> deliverNow(msg));
+    }
+
+    void deliverNow(Mtp3Primitive msg) {
+        try {
+            if (msg instanceof Mtp3PausePrimitive) {
+                sendPauseMessageToLocalUser((Mtp3PausePrimitive) msg);
+            } else if (msg instanceof Mtp3ResumePrimitive) {
+                sendResumeMessageToLocalUser((Mtp3ResumePrimitive) msg);
+            } else {
+                sendStatusMessageToLocalUser((Mtp3StatusPrimitive) msg);
+            }
+        } catch (Throwable e) {
+            logger.error(String.format("Error while delivering %s to the MTP3 user", msg), e);
+        }
     }
 
     private AspFactoryImpl getAspFactory(String aspName) {

@@ -267,16 +267,18 @@ public class FSMTest {
 
         m3uaScheduler.execute(fsm);
 
+        long start = System.currentTimeMillis();
         fsm.signal("GoToSTATE2");
 
-        try {
-            Thread.sleep(3000);
-        } catch (InterruptedException e) {
-            // TODO Auto-generated catch block
-            e.printStackTrace();
+        // the 500 ms tick fires a timeout 1000-1500 ms after the state is entered: wait for two, not a fixed time
+        long deadline = start + 5000;
+        while (timeOutCount < 2 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50);
         }
+        long elapsed = System.currentTimeMillis() - start;
 
-        assertTrue((2 <= timeOutCount) && (timeOutCount <= 3));
+        assertTrue("timeout repeats while in STATE2, fired " + timeOutCount, timeOutCount >= 2);
+        assertTrue("two timeouts need more than 2 s, took " + elapsed, elapsed > 2000);
         assertEquals("STATE2", fsm.getState().getName());
 
     }

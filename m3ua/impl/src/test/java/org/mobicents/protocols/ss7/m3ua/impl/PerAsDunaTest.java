@@ -542,6 +542,11 @@ public class PerAsDunaTest {
     }
 
     private static class RecordingManagement extends M3UAManagementImpl {
+        @Override
+        void deliverToLocalUser(org.mobicents.protocols.ss7.mtp.Mtp3Primitive msg) {
+            deliverNow(msg); // in line: these tests check what is sent and in which order, MtpStateDeliveryTest the thread
+        }
+
         private volatile int pauseCount;
         private volatile int resumeCount;
         private Mtp3PausePrimitive lastPause;

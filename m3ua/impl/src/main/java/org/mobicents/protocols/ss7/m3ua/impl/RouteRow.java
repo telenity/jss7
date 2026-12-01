@@ -113,7 +113,7 @@ public class RouteRow implements AsStateListener {
                     && !routes.lacksActiveAsp(asImpl)) {
                 this.mtp3Status = Mtp3Primitive.RESUME;
                 Mtp3ResumePrimitive mtp3ResumePrimitive = new Mtp3ResumePrimitive(this.dpc);
-                this.m3uaManagement.sendResumeMessageToLocalUser(mtp3ResumePrimitive);
+                this.m3uaManagement.deliverToLocalUser(mtp3ResumePrimitive);
             }
         }
     }
@@ -140,7 +140,7 @@ public class RouteRow implements AsStateListener {
 
                 this.mtp3Status = Mtp3Primitive.PAUSE;
                 Mtp3PausePrimitive mtp3PausePrimitive = new Mtp3PausePrimitive(this.dpc);
-                this.m3uaManagement.sendPauseMessageToLocalUser(mtp3PausePrimitive);
+                this.m3uaManagement.deliverToLocalUser(mtp3PausePrimitive);
             }
         }
     }

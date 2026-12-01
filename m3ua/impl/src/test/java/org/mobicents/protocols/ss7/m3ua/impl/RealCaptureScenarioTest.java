@@ -435,6 +435,30 @@ public class RealCaptureScenarioTest {
 
     // ---------------------------------------------------------------- helpers
 
+    /**
+     * Lab, 01-12-2026: the SG did not answer for 15 s, jSS7 re-sent ASP Up every 2 s, then the SG answered all of them
+     * after our ASP Active: the late ASP Ups made the ASP INACTIVE there (ASPUP_ACK + ERR(Unexpected Message) +
+     * NTFY(AS-PENDING), RFC 4666 4.3.4.1). jSS7 must activate again instead of staying ACTIVE on its side only.
+     */
+    @Test
+    public void lateAspUpAckWhileActiveReactivates() throws Exception {
+        AsImpl as = newAs("AS_1", 1001);
+        AspImpl asp = activate(as);
+        mgmt.clear();
+
+        sg(asp, msg(MessageClass.ASP_STATE_MAINTENANCE, MessageType.ASP_UP_ACK));
+        sg(asp, err(ErrorCode.Unexpected_Message));
+        sg(asp, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_PENDING));
+        sg(asp, msg(MessageClass.ASP_STATE_MAINTENANCE, MessageType.ASP_UP_ACK));
+        assertEquals(AspState.ACTIVE_SENT, localState(asp));
+
+        sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE_ACK));
+        sg(asp, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_ACTIVE));
+        assertEquals(AspState.ACTIVE, localState(asp));
+        assertEquals(AsState.ACTIVE, peerState(as));
+        assertTrue("PENDING holds the route: no PAUSE", mgmt.paused.isEmpty());
+    }
+
     private AsImpl newAs(String name, int dpc) throws Exception {
         AsImpl as = new AsImpl(name, null, null, 1, Functionality.AS, ExchangeType.SE, null, null);
         as.setM3UAManagement(mgmt);
@@ -529,6 +553,11 @@ public class RealCaptureScenarioTest {
 
     /** Records the MTP primitives jSS7 hands to its user. */
     private static class Recording extends M3UAManagementImpl {
+        @Override
+        void deliverToLocalUser(org.mobicents.protocols.ss7.mtp.Mtp3Primitive msg) {
+            deliverNow(msg); // in line: these tests check what is sent and in which order, MtpStateDeliveryTest the thread
+        }
+
         final List<Integer> paused = new ArrayList<>();
         final List<Integer> resumed = new ArrayList<>();
         final List<Integer> status = new ArrayList<>();

@@ -97,7 +97,7 @@ public class SignalingNetworkManagementHandler extends MessageHandler {
                         cong = ci.getCongestionLevel().getLevel();
                     }
                     Mtp3StatusPrimitive mtpStatus = new Mtp3StatusPrimitive(pc, Mtp3StatusCause.SignallingNetworkCongested, cong);
-                    asImpl.getM3UAManagement().sendStatusMessageToLocalUser(mtpStatus);
+                    asImpl.getM3UAManagement().deliverToLocalUser(mtpStatus);
                 }
             }
             if ("DUPU".equals(type)) {
@@ -110,7 +110,7 @@ public class SignalingNetworkManagementHandler extends MessageHandler {
                 }
                 // each MTP3 user checks the user part itself, as it does the SI of a transfer message
                 Mtp3StatusPrimitive mtpStatus = new Mtp3StatusPrimitive(pc, toMtp3StatusCause(dupuCause), 0, userPart);
-                asImpl.getM3UAManagement().sendStatusMessageToLocalUser(mtpStatus);
+                asImpl.getM3UAManagement().deliverToLocalUser(mtpStatus);
             }
         }
     }

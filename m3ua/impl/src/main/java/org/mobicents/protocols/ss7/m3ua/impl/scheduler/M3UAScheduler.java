@@ -71,7 +71,8 @@ public class M3UAScheduler implements Runnable {
             if (!task.isCanceled()) {
                 try {
                     task.run(now);
-                } catch (Exception e) {
+                } catch (Throwable e) {
+                    // not only Exception: an Error leaving run() would cancel this periodic scheduler and every M3UA timer
                     if (logger.isDebugEnabled()) {
                         logger.debug("Failure on task run.", e);
                     }
