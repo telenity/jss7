@@ -26,6 +26,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOption;
 import io.netty.channel.sctp.SctpMessage;
 
 import org.apache.log4j.Logger;
@@ -171,15 +172,35 @@ public class NettySctpChannelInboundHandlerAdapter extends ChannelInboundHandler
         }
     }
 
-    protected void closeChannel() {
+    /**
+     * @param abort close with SO_LINGER=0 (SCTP ABORT / TCP RST) instead of a graceful shutdown, so the local port is
+     *        free at once: a client reconnecting from a fixed port gets EADDRINUSE otherwise. A channel that does not take
+     *        the option (an accepted SCTP channel) is closed gracefully.
+     */
+    protected void closeChannel(boolean abort) {
         Channel ch = this.channel;
-        if (ch != null) {
-            try {
-                ch.close().sync();
-            } catch (InterruptedException e) {
-                logger.error(String.format("Error while trying to close Channel for Association %s",
-                        this.association.getName()), e);
-            }
+        if (ch == null)
+            return;
+
+        if (abort)
+            setLingerZero(ch);
+        try {
+            ch.close().sync();
+        } catch (InterruptedException e) {
+            logger.error(String.format("Error while trying to close Channel for Association %s",
+                    this.association.getName()), e);
+        }
+    }
+
+    // best effort: an accepted SCTP channel does not take the option and is then closed gracefully
+    static void setLingerZero(Channel ch) {
+        try {
+            if (ch instanceof AbortableNioSctpChannel)
+                ((AbortableNioSctpChannel) ch).setLingerZero();
+            else
+                ch.config().setOption(ChannelOption.SO_LINGER, 0);
+        } catch (Exception e) {
+            logger.debug("SO_LINGER=0 not set, closing gracefully", e);
         }
     }
 

@@ -321,6 +321,21 @@ public interface Management {
     public void stopAssociation(String assocName) throws Exception;
 
     /**
+     * Stop the existing Association without a graceful shutdown: where the transport supports it the channel is closed
+     * with SO_LINGER=0 (SCTP ABORT, TCP RST), so the peer drops its side at once and the local port is free for an
+     * immediate restart. Meant for a failure-driven restart (e.g. a missed heartbeat), where a graceful SHUTDOWN to an
+     * unresponsive peer keeps the port bound until its retransmissions run out. This matters for client associations,
+     * which reconnect from a fixed local port; a server-side association whose channel does not take the option is
+     * stopped gracefully. Defaults to {@link #stopAssociation}.
+     *
+     * @param assocName
+     * @throws Exception
+     */
+    default void abortAssociation(String assocName) throws Exception {
+        stopAssociation(assocName);
+    }
+
+    /**
      * Get connection delay. If the client side {@link Association} dies due to
      * network failure or any other reason, it should attempt to reconnect after
      * connectDelay interval

@@ -26,13 +26,10 @@ import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.channel.Channel;
-import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelOption;
-import io.netty.channel.EventLoopGroup;
 import io.netty.channel.sctp.SctpChannel;
 import io.netty.channel.sctp.SctpChannelOption;
 import io.netty.channel.sctp.SctpMessage;
-import io.netty.channel.sctp.nio.NioSctpChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
 
 import java.io.IOException;
@@ -97,6 +94,9 @@ public class NettyAssociationImpl implements Association {
     private NettySctpManagementImpl management;
 
     private final AtomicBoolean connecting = new AtomicBoolean(false);
+
+    // the channel of the latest connect attempt: while it is open, connect() does not start another one
+    private volatile Channel lastConnectChannel;
     // Is the Association been started by management?
     private final AtomicBoolean started = new AtomicBoolean(false);
     // Is the Association up (connection is established)
@@ -316,9 +316,18 @@ public class NettyAssociationImpl implements Association {
     private NettySctpChannelInboundHandlerAdapter checkSocketIsOpen() throws Exception {
         NettySctpChannelInboundHandlerAdapter handler = this.channelHandler;
         if (!started.get() || handler == null)
-            throw new Exception(String.format(
+            throw new ChannelDownException(String.format(
                     "Association is not started or underlying sctp/tcp channel is down for Association=%s", this.name));
         return handler;
+    }
+
+    /** Thrown for every message sent on a down channel, and often logged with its trace: so it carries none. */
+    static final class ChannelDownException extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        ChannelDownException(String message) {
+            super(message, null, false, false);
+        }
     }
 
     @Override
@@ -413,8 +422,13 @@ public class NettyAssociationImpl implements Association {
     }
 
     protected void stop() throws Exception {
+        stop(false);
+    }
+
+    /** @param abort close the channel with SO_LINGER=0 (SCTP ABORT / TCP RST), freeing the local port at once */
+    protected void stop(boolean abort) throws Exception {
         if (logger.isInfoEnabled()) {
-            logger.info(String.format("Management requested to stop %s", this));
+            logger.info(String.format("Management requested to %s %s", abort ? "abort" : "stop", this));
         }
 
         if (!started.getAndSet(false)) {
@@ -432,7 +446,15 @@ public class NettyAssociationImpl implements Association {
 
         NettySctpChannelInboundHandlerAdapter handler = this.channelHandler;
         if (handler != null) {
-            handler.closeChannel();
+            handler.closeChannel(abort);
+        }
+
+        // an attempt still connecting has no handler yet: left open it would hold the local port until its INIT gives up
+        Channel attempt = this.lastConnectChannel;
+        if (attempt != null && attempt.isOpen()) {
+            if (abort)
+                NettySctpChannelInboundHandlerAdapter.setLingerZero(attempt); // it may have connected meanwhile
+            attempt.close();
         }
     }
 
@@ -502,10 +524,6 @@ public class NettyAssociationImpl implements Association {
         if (logger.isDebugEnabled()) {
             logger.debug(String.format("Scheduling of a channel connection: Association=%s, connectDelay=%d", this,
                     connectDelay));
-        }
-
-        if (reconnectCount.getAndIncrement() >= RECONNECT_COUNT_MAX) {
-            switchPeerSocketAddress();
         }
 
         final ScheduledExecutorService loop = this.management.getClientExecutor();
@@ -604,69 +622,77 @@ public class NettyAssociationImpl implements Association {
         }
 
         if (!connecting.compareAndSet(false, true)) {
-            logger.warn("Skipping redundant connect() for association=" + name);
+            // busy on another client executor thread: retry later rather than drop what may be the last retry
+            this.scheduleConnect();
             return;
+        }
+        try {
+            // one attempt at a time on the fixed local port: a second bind while the first INIT is out gets EADDRINUSE
+            Channel previous = this.lastConnectChannel;
+            if (previous == null || !previous.isOpen())
+                connectOnce();
+        } finally {
+            connecting.set(false);
+        }
+    }
+
+    private void connectOnce() {
+        // counted per real attempt, so duplicate schedules do not hasten the switch to the secondary peer address
+        if (reconnectCount.getAndIncrement() >= RECONNECT_COUNT_MAX) {
+            switchPeerSocketAddress();
         }
 
         if (logger.isDebugEnabled()) {
             logger.debug(String.format("Initiating connection started: Association=%s", this));
         }
 
-        Bootstrap b;
-        InetSocketAddress localAddress;
+        Channel channel = null;
         try {
-            EventLoopGroup group = this.management.getBossGroup();
-            b = new Bootstrap();
-
-            b.group(group);
-            if (this.ipChannelType == IpChannelType.SCTP) {
-                b.channel(NioSctpChannel.class);
-                b.option(SctpChannelOption.SCTP_NODELAY, true);
-                b.handler(new NettySctpClientChannelInitializer(this));
-            } else {
-                b.channel(NioSocketChannel.class);
-                b.option(ChannelOption.TCP_NODELAY, true);
-                b.handler(new NettyTcpClientChannelInitializer(this));
+            // registered first: from then on closing the channel retries (channelUnregistered), before it nothing does
+            channel = clientBootstrap().register().sync().channel();
+            // Published before started is read, while stop() clears started before reading this: one of the two
+            // sees the other, so a stop during the bind closes the channel either way.
+            this.lastConnectChannel = channel;
+            if (!started.get()) {
+                channel.close();
+                return;
             }
 
-            localAddress = new InetSocketAddress(this.initPrimaryHostAddress, this.hostPort);
-        } catch (Exception e) {
-            logger.error(String.format("Exception while creating connection for Association=%s", this.getName()), e);
-            // clear the flag before scheduling, otherwise the scheduled retry (and every
-            // later connect attempt) is rejected as "redundant" forever
-            connecting.set(false);
-            this.scheduleConnect();
-            return;
-        }
+            channel.bind(new InetSocketAddress(this.initPrimaryHostAddress, this.hostPort)).sync();
 
-        // Bind the client channel.
-        try {
-            ChannelFuture bindFuture = b.bind(localAddress).sync();
-            Channel channel = bindFuture.channel();
-
-            if (this.ipChannelType == IpChannelType.SCTP) {
-                // Get the underlying sctp channel
-                SctpChannel sctpChannel = (SctpChannel) channel;
-
-                // Bind the secondary address.
-                // Please note that, bindAddress in the client channel should be done before connecting if you have not
-                // enable Dynamic Address Configuration. See net.sctp.addip_enable kernel param
-                if (this.secondaryHostAddress != null) {
-                    sctpChannel.bindAddress(InetAddress.getByName(initSecondaryHostAddress)).sync();
-                }
+            // the secondary address must be bound before connecting unless net.sctp.addip_enable is set
+            if (this.ipChannelType == IpChannelType.SCTP && this.secondaryHostAddress != null) {
+                ((SctpChannel) channel).bindAddress(InetAddress.getByName(initSecondaryHostAddress)).sync();
             }
 
-            // Finish connect
-            bindFuture.channel().connect(this.peerSocketAddress);
+            channel.connect(this.peerSocketAddress);
             if (logger.isDebugEnabled()) {
                 logger.debug(String.format("Initiating connection scheduled [%d]: Association=%s remoteAddress=%s",
                         reconnectCount.get(), this, peerSocketAddress));
             }
         } catch (Exception e) {
             logger.error(String.format("Exception while finishing connection for Association=%s", this.getName()), e);
-        } finally {
-            connecting.set(false);
+            // a bound channel that is not connecting would hold the port; closed, its channelUnregistered retries
+            if (channel != null)
+                channel.close();
+            else
+                this.scheduleConnect(); // no channel was created or registered: nothing else retries
         }
+    }
+
+    private Bootstrap clientBootstrap() {
+        Bootstrap b = new Bootstrap();
+        b.group(this.management.getBossGroup());
+        if (this.ipChannelType == IpChannelType.SCTP) {
+            b.channel(AbortableNioSctpChannel.class);
+            b.option(SctpChannelOption.SCTP_NODELAY, true);
+            b.handler(new NettySctpClientChannelInitializer(this));
+        } else {
+            b.channel(NioSocketChannel.class);
+            b.option(ChannelOption.TCP_NODELAY, true);
+            b.handler(new NettyTcpClientChannelInitializer(this));
+        }
+        return b;
     }
 
     /**

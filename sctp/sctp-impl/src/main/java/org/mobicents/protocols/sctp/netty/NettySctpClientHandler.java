@@ -73,6 +73,11 @@ public class NettySctpClientHandler extends NettySctpChannelInboundHandlerAdapte
             logger.debug(String.format("channelActive event: association=%s", this.association));
         }
 
+        if (!this.association.isStarted()) {
+            // stopped while this attempt was connecting: a stopped association must not go up
+            ctx.close();
+            return;
+        }
         this.ctx = ctx;
         this.channel = ctx.channel();
         this.association.setChannelHandler(this);
