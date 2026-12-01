@@ -22,8 +22,8 @@
 
 package org.mobicents.protocols.ss7.sccp.impl;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.mobicents.protocols.ss7.mtp.Mtp3StatusCause;
 import org.mobicents.protocols.ss7.sccp.impl.SccpManagement;
@@ -43,8 +43,8 @@ public class SccpManagementProxy extends SccpManagement {
 
     private int seq = 0; //seq, to mark messages, so we get them correctly
     //separate lists, thats better
-    private List<SccpMgmtMessage> mgmtMessages = new ArrayList<SccpMgmtMessage>();
-    private List<Mtp3PrimitiveMessage> mtp3Messages = new ArrayList<Mtp3PrimitiveMessage>();
+    private List<SccpMgmtMessage> mgmtMessages = new CopyOnWriteArrayList<>();
+    private List<Mtp3PrimitiveMessage> mtp3Messages = new CopyOnWriteArrayList<>();
     private boolean encounteredError = false;
 
     /**

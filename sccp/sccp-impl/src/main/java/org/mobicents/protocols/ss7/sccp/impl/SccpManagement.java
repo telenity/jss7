@@ -560,14 +560,12 @@ public class SccpManagement {
 
     private SubSystemTest getSubSystemTestBySsn(List<SubSystemTest> ssts, int affectedSsn) {
         synchronized (ssts) {
-            SubSystemTest sst = null;
             for (SubSystemTest test : ssts) {
-                sst = test;
-                if (sst.getSsn() == affectedSsn) {
-                    break;
+                if (test.getSsn() == affectedSsn) {
+                    return test;
                 }
             }
-            return sst;
+            return null;
         }
     }
 

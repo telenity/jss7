@@ -423,6 +423,34 @@ public class SSPTest extends SccpHarness {
 
     }
 
+    @Test
+    public void testNoBroadcastWithoutSsnStateChange() throws Exception {
+        a1 = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack1PC(), null, 8);
+        a2 = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack2PC(), null, 8);
+        User u1 = new User(sccpStack1.getSccpProvider(), a1, a2, getSSN());
+
+        sccpStack1.getSccpResource().addConcernedSpc(1, getStack2PC());
+
+        // not registered: no SSP
+        u1.deregister();
+        Thread.sleep(100);
+        assertEquals(0, ((SccpStackImplProxy) sccpStack2).getManagementProxy().getMgmtMessages().size());
+
+        // registered twice: one SSA
+        u1.register();
+        u1.register();
+        Thread.sleep(100);
+        assertEquals(1, ((SccpStackImplProxy) sccpStack2).getManagementProxy().getMgmtMessages().size());
+        assertEquals(SccpMgmtMessageType.SSA, ((SccpStackImplProxy) sccpStack2).getManagementProxy().getMgmtMessages().get(0).getType());
+
+        // deregistered twice: one SSP
+        u1.deregister();
+        u1.deregister();
+        Thread.sleep(100);
+        assertEquals(2, ((SccpStackImplProxy) sccpStack2).getManagementProxy().getMgmtMessages().size());
+        assertEquals(SccpMgmtMessageType.SSP, ((SccpStackImplProxy) sccpStack2).getManagementProxy().getMgmtMessages().get(1).getType());
+    }
+
     protected static byte[] createPausePrimitive(int pc) throws Exception {
         byte[] b = new byte[]{
                 0,
@@ -433,6 +461,59 @@ public class SSPTest extends SccpHarness {
                 (byte) (pc & 0xFF)
         };
         return b;
+    }
+
+    @Test
+    public void testSstPerSsnWhenTwoSsnsOfOnePcAreProhibited() throws Exception {
+        SccpAddress a1b = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack1PC(), null, 9);
+        SccpAddress a2b = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack2PC(), null, 9);
+        a1 = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack1PC(), null, 8);
+        a2 = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack2PC(), null, 8);
+
+        User u1 = new User(sccpStack1.getSccpProvider(), a1, a2, 8);
+        User u1b = new User(sccpStack1.getSccpProvider(), a1b, a2b, 9);
+
+        resource1.addRemoteSsn(2, getStack2PC(), 9, 0, false);
+        configureSstTimer();
+
+        u1.register();
+        u1b.register();
+        // neither SSN 8 nor SSN 9 is registered on stack 2: stack 1 gets an SSP for each
+        u1.send();
+        Thread.sleep(100);
+        u1b.send();
+
+        Thread.sleep(WAIT_FOR_SST);
+
+        boolean sstFor8 = false;
+        boolean sstFor9 = false;
+        for (SccpMgmtMessage m : ((SccpStackImplProxy) sccpStack2).getManagementProxy().getMgmtMessages()) {
+            if (m.getType() == SccpMgmtMessageType.SST) {
+                sstFor8 |= m.getAffectedSsn() == 8;
+                sstFor9 |= m.getAffectedSsn() == 9;
+            }
+        }
+        assertTrue("No SST for SSN 8", sstFor8);
+        assertTrue("No SST for SSN 9", sstFor9);
+
+        // SSN 8 comes back: its next SST is answered with an SSA, which stops the SST of SSN 8 only
+        new User(sccpStack2.getSccpProvider(), a2, a1, 8).register();
+        Thread.sleep(WAIT_FOR_SST);
+        int sstFor8Before = countSst(8);
+        int sstFor9Before = countSst(9);
+        Thread.sleep(2 * WAIT_FOR_SST);
+        assertEquals("SST for SSN 8 goes on after its SSA", sstFor8Before, countSst(8));
+        assertTrue("SST for SSN 9 stopped by the SSA of SSN 8", countSst(9) > sstFor9Before);
+    }
+
+    private int countSst(int ssn) {
+        int count = 0;
+        for (SccpMgmtMessage m : ((SccpStackImplProxy) sccpStack2).getManagementProxy().getMgmtMessages()) {
+            if (m.getType() == SccpMgmtMessageType.SST && m.getAffectedSsn() == ssn) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private void configureSstTimer() {

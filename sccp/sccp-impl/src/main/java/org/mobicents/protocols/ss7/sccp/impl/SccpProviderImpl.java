@@ -77,7 +77,10 @@ public class SccpProviderImpl implements SccpProvider, Serializable {
             }
             ssnToListener.put(ssn, listener);
 
-            this.stack.broadcastChangedSsnState(ssn, true);
+            // Q.714 5.3.3: the broadcast follows a change of the subsystem status
+            if (existingListener == null) {
+                this.stack.broadcastChangedSsnState(ssn, true);
+            }
         }
     }
 
@@ -88,6 +91,8 @@ public class SccpProviderImpl implements SccpProvider, Serializable {
                 if (logger.isEnabledFor(Level.WARN)) {
                     logger.warn(String.format("No existing SccpListener=%s for SSN=%d", existingListener, ssn));
                 }
+                // Q.714 5.3.2: no change of the subsystem status, no broadcast
+                return;
             }
             this.stack.broadcastChangedSsnState(ssn, false);
         }
