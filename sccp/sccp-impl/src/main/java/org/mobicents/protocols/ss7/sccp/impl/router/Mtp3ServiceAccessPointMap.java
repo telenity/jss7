@@ -21,12 +21,12 @@
  */
 package org.mobicents.protocols.ss7.sccp.impl.router;
 
-import javolution.util.FastMap;
+import java.util.LinkedHashMap;
 
 /**
  * @author abhayani
  *
  */
-public class Mtp3ServiceAccessPointMap<Integer, Mtp3ServiceAccessPoint> extends FastMap<Integer, Mtp3ServiceAccessPoint> {
+public class Mtp3ServiceAccessPointMap<Integer, Mtp3ServiceAccessPoint> extends LinkedHashMap<Integer, Mtp3ServiceAccessPoint> {
 
 }

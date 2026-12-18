@@ -21,7 +21,7 @@
  */
 package org.mobicents.protocols.ss7.sccp.impl.router;
 
-import javolution.util.FastMap;
+import java.util.Map;
 import javolution.xml.XMLBinding;
 import javolution.xml.XMLFormat;
 import javolution.xml.stream.XMLStreamException;
@@ -69,7 +69,7 @@ public class SccpRouterXMLBinding extends XMLBinding {
 
         @Override
         public void write(RuleMap obj, javolution.xml.XMLFormat.OutputElement xml) throws XMLStreamException {
-            for (FastMap.Entry<Integer, RuleImpl> e = obj.head(), end = obj.tail(); (e = e.getNext()) != end; ) {
+            for (Map.Entry<Integer, RuleImpl> e : ((Map<Integer, RuleImpl>) obj).entrySet()) {
                 Integer id = e.getKey();
                 RuleImpl rule = e.getValue();
 
@@ -93,7 +93,7 @@ public class SccpRouterXMLBinding extends XMLBinding {
 
         @Override
         public void write(SccpAddressMap obj, javolution.xml.XMLFormat.OutputElement xml) throws XMLStreamException {
-            for (FastMap.Entry<Integer, SccpAddress> e = obj.head(), end = obj.tail(); (e = e.getNext()) != end; ) {
+            for (Map.Entry<Integer, SccpAddress> e : ((Map<Integer, SccpAddress>) obj).entrySet()) {
                 Integer id = e.getKey();
                 SccpAddress sccpAddress = e.getValue();
 
@@ -119,7 +119,7 @@ public class SccpRouterXMLBinding extends XMLBinding {
 
         @Override
         public void write(LongMessageRuleMap obj, javolution.xml.XMLFormat.OutputElement xml) throws XMLStreamException {
-            for (FastMap.Entry<Integer, LongMessageRuleImpl> e = obj.head(), end = obj.tail(); (e = e.getNext()) != end; ) {
+            for (Map.Entry<Integer, LongMessageRuleImpl> e : ((Map<Integer, LongMessageRuleImpl>) obj).entrySet()) {
                 Integer id = e.getKey();
                 LongMessageRuleImpl longMessageRule = e.getValue();
 
@@ -146,7 +146,7 @@ public class SccpRouterXMLBinding extends XMLBinding {
         @Override
         public void write(Mtp3ServiceAccessPointMap obj, javolution.xml.XMLFormat.OutputElement xml)
                 throws XMLStreamException {
-            for (FastMap.Entry<Integer, Mtp3ServiceAccessPointImpl> e = obj.head(), end = obj.tail(); (e = e.getNext()) != end; ) {
+            for (Map.Entry<Integer, Mtp3ServiceAccessPointImpl> e : ((Map<Integer, Mtp3ServiceAccessPointImpl>) obj).entrySet()) {
                 Integer id = e.getKey();
                 Mtp3ServiceAccessPointImpl mtp3ServiceAccessPoint = e.getValue();
 
@@ -173,7 +173,7 @@ public class SccpRouterXMLBinding extends XMLBinding {
 
         @Override
         public void write(Mtp3DestinationMap obj, javolution.xml.XMLFormat.OutputElement xml) throws XMLStreamException {
-            for (FastMap.Entry<Integer, Mtp3DestinationImpl> e = obj.head(), end = obj.tail(); (e = e.getNext()) != end; ) {
+            for (Map.Entry<Integer, Mtp3DestinationImpl> e : ((Map<Integer, Mtp3DestinationImpl>) obj).entrySet()) {
                 Integer id = e.getKey();
                 Mtp3DestinationImpl mtp3Destination = e.getValue();
 

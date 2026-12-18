@@ -31,7 +31,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-import javolution.util.FastMap;
 
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
@@ -267,9 +266,8 @@ public class SccpManagement {
 
     private void broadcastChangedSsnState(int affectedSsn, boolean inService, int concernedPointCode) {
 
-        FastMap<Integer, ConcernedSignalingPointCode> lst = this.sccpStackImpl.sccpResource.concernedSpcs;
-        for (FastMap.Entry<Integer, ConcernedSignalingPointCode> e = lst.head(), end = lst.tail(); (e = e.getNext()) != end; ) {
-            ConcernedSignalingPointCode concernedSubSystem = e.getValue();
+        Map<Integer, ConcernedSignalingPointCode> lst = this.sccpStackImpl.sccpResource.concernedSpcs;
+        for (ConcernedSignalingPointCode concernedSubSystem : lst.values()) {
 
             int dpc = concernedSubSystem.getRemoteSpc();
 
@@ -377,9 +375,9 @@ public class SccpManagement {
     }
 
     private void prohibitAllSsn(int affectedPc) {
-        FastMap<Integer, RemoteSubSystem> remoteSsns = this.sccpStackImpl.sccpResource.remoteSsns;
-        for (FastMap.Entry<Integer, RemoteSubSystem> e = remoteSsns.head(), end = remoteSsns.tail(); (e = e.getNext()) != end; ) {
-            RemoteSubSystemImpl remoteSsn = (RemoteSubSystemImpl) e.getValue();
+        Map<Integer, RemoteSubSystem> remoteSsns = this.sccpStackImpl.sccpResource.remoteSsns;
+        for (RemoteSubSystem value : remoteSsns.values()) {
+            RemoteSubSystemImpl remoteSsn = (RemoteSubSystemImpl) value;
             if (remoteSsn.getRemoteSpc() == affectedPc) {
                 this.setRemoteSsnState(remoteSsn, false);
             }
@@ -388,9 +386,9 @@ public class SccpManagement {
 
     private void allowAllSsn(int affectedPc) {
 
-        FastMap<Integer, RemoteSubSystem> remoteSsns = this.sccpStackImpl.sccpResource.remoteSsns;
-        for (FastMap.Entry<Integer, RemoteSubSystem> e = remoteSsns.head(), end = remoteSsns.tail(); (e = e.getNext()) != end; ) {
-            RemoteSubSystemImpl remoteSsn = (RemoteSubSystemImpl) e.getValue();
+        Map<Integer, RemoteSubSystem> remoteSsns = this.sccpStackImpl.sccpResource.remoteSsns;
+        for (RemoteSubSystem value : remoteSsns.values()) {
+            RemoteSubSystemImpl remoteSsn = (RemoteSubSystemImpl) value;
             if (remoteSsn.getRemoteSpc() == affectedPc) {
 
                 if (remoteSsn.getMarkProhibitedWhenSpcResuming()) {
@@ -455,9 +453,9 @@ public class SccpManagement {
 
     private void prohibitSsn(int affectedPc, int ssn) {
 
-        FastMap<Integer, RemoteSubSystem> remoteSsns = this.sccpStackImpl.sccpResource.remoteSsns;
-        for (FastMap.Entry<Integer, RemoteSubSystem> e = remoteSsns.head(), end = remoteSsns.tail(); (e = e.getNext()) != end; ) {
-            RemoteSubSystemImpl remoteSsn = (RemoteSubSystemImpl) e.getValue();
+        Map<Integer, RemoteSubSystem> remoteSsns = this.sccpStackImpl.sccpResource.remoteSsns;
+        for (RemoteSubSystem value : remoteSsns.values()) {
+            RemoteSubSystemImpl remoteSsn = (RemoteSubSystemImpl) value;
             if (remoteSsn.getRemoteSpc() == affectedPc && remoteSsn.getRemoteSsn() == ssn) {
                 this.setRemoteSsnState(remoteSsn, false);
                 break;
@@ -467,9 +465,9 @@ public class SccpManagement {
 
     private void allowSsn(int affectedPc, int ssn) {
 
-        FastMap<Integer, RemoteSubSystem> remoteSsns = this.sccpStackImpl.sccpResource.remoteSsns;
-        for (FastMap.Entry<Integer, RemoteSubSystem> e = remoteSsns.head(), end = remoteSsns.tail(); (e = e.getNext()) != end; ) {
-            RemoteSubSystemImpl remoteSsn = (RemoteSubSystemImpl) e.getValue();
+        Map<Integer, RemoteSubSystem> remoteSsns = this.sccpStackImpl.sccpResource.remoteSsns;
+        for (RemoteSubSystem value : remoteSsns.values()) {
+            RemoteSubSystemImpl remoteSsn = (RemoteSubSystemImpl) value;
             if (remoteSsn.getRemoteSpc() == affectedPc && (ssn == 1 || remoteSsn.getRemoteSsn() == ssn)) {
                 this.setRemoteSsnState(remoteSsn, true);
                 break;

@@ -23,6 +23,7 @@
 package org.mobicents.protocols.ss7.m3ua.impl;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -31,7 +32,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-import javolution.util.FastList;
 import javolution.xml.XMLFormat;
 import javolution.xml.XMLSerializable;
 import javolution.xml.stream.XMLStreamException;
@@ -723,7 +723,7 @@ public class AsImpl implements XMLSerializable, As {
             asImpl.networkAppearance = xml.get(NETWORK_APPEARANCE, NetworkAppearanceImpl.class);
             asImpl.trMode = xml.get(TRAFFIC_MODE, TrafficModeTypeImpl.class);
             asImpl.defaultTrafModType = xml.get(DEFAULT_TRAFFIC_MODE, TrafficModeTypeImpl.class);
-            asImpl.appServerProcs = new CopyOnWriteArrayList<>(xml.get(ASP_LIST, FastList.class));
+            asImpl.appServerProcs = new CopyOnWriteArrayList<>(xml.get(ASP_LIST, ArrayList.class));
             asImpl.init();
         }
 
@@ -741,7 +741,7 @@ public class AsImpl implements XMLSerializable, As {
             xml.add((NetworkAppearanceImpl) asImpl.networkAppearance, NETWORK_APPEARANCE, NetworkAppearanceImpl.class);
             xml.add((TrafficModeTypeImpl) asImpl.trMode, TRAFFIC_MODE, TrafficModeTypeImpl.class);
             xml.add((TrafficModeTypeImpl) asImpl.defaultTrafModType, DEFAULT_TRAFFIC_MODE, TrafficModeTypeImpl.class);
-            xml.add(new FastList<>(asImpl.appServerProcs), ASP_LIST, FastList.class);
+            xml.add(new ArrayList<>(asImpl.appServerProcs), ASP_LIST, ArrayList.class);
 
         }
     };

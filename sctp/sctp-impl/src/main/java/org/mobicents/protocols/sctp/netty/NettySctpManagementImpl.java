@@ -38,7 +38,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 
-import javolution.util.FastList;
 import javolution.xml.XMLObjectReader;
 import javolution.xml.XMLObjectWriter;
 import javolution.xml.stream.XMLStreamException;
@@ -848,7 +847,7 @@ public class NettySctpManagementImpl implements Management {
                 // ignore - for backward compatibility when values are not defined
             }
 
-            this.servers = new ArrayList<>(reader.read(SERVERS, FastList.class));
+            this.servers = new ArrayList<>(reader.read(SERVERS, ArrayList.class));
 
             for (Server serverTemp : this.servers) {
                 ((NettyServerImpl) serverTemp).setManagement(this);
@@ -880,7 +879,7 @@ public class NettySctpManagementImpl implements Management {
 
             writer.write(this.connectDelay, CONNECT_DELAY_PROP, Integer.class);
 
-            writer.write(new FastList<>(this.servers), SERVERS, FastList.class);
+            writer.write(new ArrayList<>(this.servers), SERVERS, ArrayList.class);
             writer.write(this.associations, ASSOCIATIONS, AssociationMap.class);
 
             writer.close();

@@ -28,7 +28,7 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.Map;
 
-import javolution.util.FastMap;
+import java.util.Collections;
 import javolution.xml.XMLObjectReader;
 import javolution.xml.XMLObjectWriter;
 import javolution.xml.stream.XMLStreamException;
@@ -180,9 +180,7 @@ public class SccpResourceImpl implements SccpResource {
     public RemoteSubSystem getRemoteSsn(int spc, int remoteSsn) {
 
         RemoteSubSystemMap<Integer, RemoteSubSystem> remoteSsns = this.remoteSsns;
-        for (FastMap.Entry<Integer, RemoteSubSystem> e = remoteSsns.head(), end = remoteSsns.tail(); (e = e
-                .getNext()) != end; ) {
-            RemoteSubSystem remoteSubSystem = e.getValue();
+        for (RemoteSubSystem remoteSubSystem : remoteSsns.values()) {
             if (remoteSubSystem.getRemoteSpc() == spc && remoteSsn == remoteSubSystem.getRemoteSsn()) {
                 return remoteSubSystem;
             }
@@ -192,7 +190,7 @@ public class SccpResourceImpl implements SccpResource {
     }
 
     public Map<Integer, RemoteSubSystem> getRemoteSsns() {
-        return this.remoteSsns.unmodifiable();
+        return Collections.unmodifiableMap(this.remoteSsns);
     }
 
     public void addRemoteSpc(int remoteSpcId, int remoteSpc, int remoteSpcFlag, int mask) throws Exception {
@@ -248,9 +246,7 @@ public class SccpResourceImpl implements SccpResource {
 
     public RemoteSignalingPointCode getRemoteSpcByPC(int remotePC) {
         RemoteSignalingPointCodeMap<Integer, RemoteSignalingPointCode> remoteSpcs = this.remoteSpcs;
-        for (FastMap.Entry<Integer, RemoteSignalingPointCode> e = remoteSpcs.head(), end = remoteSpcs.tail(); (e = e
-                .getNext()) != end; ) {
-            RemoteSignalingPointCode remoteSignalingPointCode = e.getValue();
+        for (RemoteSignalingPointCode remoteSignalingPointCode : remoteSpcs.values()) {
             if (remoteSignalingPointCode.getRemoteSpc() == remotePC) {
                 return remoteSignalingPointCode;
             }
@@ -260,7 +256,7 @@ public class SccpResourceImpl implements SccpResource {
     }
 
     public Map<Integer, RemoteSignalingPointCode> getRemoteSpcs() {
-        return this.remoteSpcs.unmodifiable();
+        return Collections.unmodifiableMap(this.remoteSpcs);
     }
 
     public void addConcernedSpc(int concernedSpcId, int remoteSpc) throws Exception {
@@ -316,8 +312,7 @@ public class SccpResourceImpl implements SccpResource {
 
     public ConcernedSignalingPointCode getConcernedSpcByPC(int remotePC) {
         ConcernedSignalingPointCodeMap<Integer, ConcernedSignalingPointCode> concernedSpcs = this.concernedSpcs;
-        for (FastMap.Entry<Integer, ConcernedSignalingPointCode> e = concernedSpcs.head(), end = concernedSpcs.tail(); (e = e.getNext()) != end; ) {
-            ConcernedSignalingPointCode concernedSubSystem = e.getValue();
+        for (ConcernedSignalingPointCode concernedSubSystem : concernedSpcs.values()) {
             if (concernedSubSystem.getRemoteSpc() == remotePC) {
                 return concernedSubSystem;
             }
@@ -327,7 +322,7 @@ public class SccpResourceImpl implements SccpResource {
     }
 
     public Map<Integer, ConcernedSignalingPointCode> getConcernedSpcs() {
-        return this.concernedSpcs.unmodifiable();
+        return Collections.unmodifiableMap(this.concernedSpcs);
     }
 
     public void removeAllResourses() {

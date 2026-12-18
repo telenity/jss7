@@ -31,7 +31,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-import javolution.util.FastMap;
 import javolution.xml.XMLObjectReader;
 import javolution.xml.XMLObjectWriter;
 import javolution.xml.stream.XMLStreamException;
@@ -282,8 +281,7 @@ public class RouterImpl implements Router {
     public Rule findRule(SccpAddress calledParty, boolean isMtpOriginated) {
 
         RuleMap<Integer, Rule> rulesMap = this.rulesMap;
-        for (FastMap.Entry<Integer, Rule> e = rulesMap.head(), end = rulesMap.tail(); (e = e.getNext()) != end; ) {
-            Rule rule = e.getValue();
+        for (Rule rule : rulesMap.values()) {
             if (rule.matches(calledParty, isMtpOriginated)) {
                 return rule;
             }
@@ -293,8 +291,7 @@ public class RouterImpl implements Router {
 
     public LongMessageRule findLongMessageRule(int dpc) {
         LongMessageRuleMap<Integer, LongMessageRule> longMessageRules = this.longMessageRules;
-        for (FastMap.Entry<Integer, LongMessageRule> e = longMessageRules.head(), end = longMessageRules.tail(); (e = e.getNext()) != end; ) {
-            LongMessageRule rule = e.getValue();
+        for (LongMessageRule rule : longMessageRules.values()) {
             if (rule.matches(dpc)) {
                 return rule;
             }
@@ -304,8 +301,7 @@ public class RouterImpl implements Router {
 
     public Mtp3ServiceAccessPoint findMtp3ServiceAccessPoint(int dpc, int sls) {
         Mtp3ServiceAccessPointMap<Integer, Mtp3ServiceAccessPoint> saps = this.saps;
-        for (FastMap.Entry<Integer, Mtp3ServiceAccessPoint> e = saps.head(), end = saps.tail(); (e = e.getNext()) != end; ) {
-            Mtp3ServiceAccessPoint sap = e.getValue();
+        for (Mtp3ServiceAccessPoint sap : saps.values()) {
             if (sap.matches(dpc, sls)) {
                 return sap;
             }
@@ -335,8 +331,7 @@ public class RouterImpl implements Router {
 
     public boolean spcIsLocal(int spc) {
         Mtp3ServiceAccessPointMap<Integer, Mtp3ServiceAccessPoint> saps = this.saps;
-        for (FastMap.Entry<Integer, Mtp3ServiceAccessPoint> e = saps.head(), end = saps.tail(); (e = e.getNext()) != end; ) {
-            Mtp3ServiceAccessPoint sap = e.getValue();
+        for (Mtp3ServiceAccessPoint sap : saps.values()) {
             if (sap.getOpc() == spc) {
                 return true;
             }
@@ -345,23 +340,23 @@ public class RouterImpl implements Router {
     }
 
     public Map<Integer, Rule> getRules() {
-        return this.rulesMap.unmodifiable();
+        return Collections.unmodifiableMap(this.rulesMap);
     }
 
     public Map<Integer, SccpAddress> getPrimaryAddresses() {
-        return this.primaryAddresses.unmodifiable();
+        return Collections.unmodifiableMap(this.primaryAddresses);
     }
 
     public Map<Integer, SccpAddress> getBackupAddresses() {
-        return this.backupAddresses.unmodifiable();
+        return Collections.unmodifiableMap(this.backupAddresses);
     }
 
     public Map<Integer, LongMessageRule> getLongMessageRules() {
-        return this.longMessageRules.unmodifiable();
+        return Collections.unmodifiableMap(this.longMessageRules);
     }
 
     public Map<Integer, Mtp3ServiceAccessPoint> getMtp3ServiceAccessPoints() {
-        return this.saps.unmodifiable();
+        return Collections.unmodifiableMap(this.saps);
     }
 
     public void addRule(int id, RuleType ruleType, LoadSharingAlgorithm algo, OriginationType originationType,
@@ -428,7 +423,7 @@ public class RouterImpl implements Router {
             RuleMap<Integer, Rule> newRule = new RuleMap<>();
             boolean added = false;
 
-            for (FastMap.Entry<Integer, Rule> e = this.rulesMap.head(), end = this.rulesMap.tail(); (e = e.getNext()) != end; ) {
+            for (Map.Entry<Integer, Rule> e : this.rulesMap.entrySet()) {
                 Integer ruleId = e.getKey();
                 RuleImpl ruleTemp1 = (RuleImpl) e.getValue();
                 ruleTemp1.setRuleId(ruleId);

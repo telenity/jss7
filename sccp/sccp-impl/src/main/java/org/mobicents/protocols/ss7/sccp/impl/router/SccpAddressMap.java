@@ -21,12 +21,12 @@
  */
 package org.mobicents.protocols.ss7.sccp.impl.router;
 
-import javolution.util.FastMap;
+import java.util.LinkedHashMap;
 
 /**
  * @author abhayani
  *
  */
-public class SccpAddressMap<Integer, SccpAddress> extends FastMap<Integer, SccpAddress> {
+public class SccpAddressMap<Integer, SccpAddress> extends LinkedHashMap<Integer, SccpAddress> {
 
 }

@@ -24,7 +24,7 @@ package org.mobicents.protocols.ss7.sccp.impl.router;
 
 import java.util.Map;
 
-import javolution.util.FastMap;
+import java.util.Collections;
 import javolution.xml.XMLFormat;
 import javolution.xml.XMLSerializable;
 import javolution.xml.stream.XMLStreamException;
@@ -76,7 +76,7 @@ public class Mtp3ServiceAccessPointImpl implements Mtp3ServiceAccessPoint, XMLSe
     }
 
     public Map<Integer, Mtp3Destination> getMtp3Destinations() {
-        return this.dpcList.unmodifiable();
+        return Collections.unmodifiableMap(this.dpcList);
     }
 
     public void addMtp3Destination(int destId, int firstDpc, int lastDpc, int firstSls, int lastSls, int slsMask)
@@ -128,8 +128,8 @@ public class Mtp3ServiceAccessPointImpl implements Mtp3ServiceAccessPoint, XMLSe
 
     public boolean matches(int dpc, int sls) {
         Mtp3DestinationMap<Integer, Mtp3Destination> dpcList = this.dpcList;
-        for (FastMap.Entry<Integer, Mtp3Destination> e = dpcList.head(), end = dpcList.tail(); (e = e.getNext()) != end; ) {
-            if (e.getValue().match(dpc, sls))
+        for (Mtp3Destination value : dpcList.values()) {
+            if (value.match(dpc, sls))
                 return true;
         }
         return false;
@@ -143,7 +143,7 @@ public class Mtp3ServiceAccessPointImpl implements Mtp3ServiceAccessPoint, XMLSe
 
         boolean isFirst = true;
         Mtp3DestinationMap<Integer, Mtp3Destination> dpcList = this.dpcList;
-        for (FastMap.Entry<Integer, Mtp3Destination> e = dpcList.head(), end = dpcList.tail(); (e = e.getNext()) != end; ) {
+        for (Map.Entry<Integer, Mtp3Destination> e : dpcList.entrySet()) {
             Integer id = e.getKey();
             Mtp3Destination dest = e.getValue();
             if (isFirst)

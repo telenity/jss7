@@ -21,13 +21,13 @@
  */
 package org.mobicents.protocols.ss7.sccp.impl;
 
-import javolution.util.FastMap;
+import java.util.LinkedHashMap;
 
 /**
  * @author amit bhayani
  *
  */
 public class ConcernedSignalingPointCodeMap<Integer, ConcernedSignalingPointCodeImpl> extends
-        FastMap<Integer, ConcernedSignalingPointCodeImpl> {
+        LinkedHashMap<Integer, ConcernedSignalingPointCodeImpl> {
 
 }

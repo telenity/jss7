@@ -27,7 +27,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 
-import javolution.util.FastMap;
+import java.util.Map;
 import javolution.xml.XMLObjectReader;
 import javolution.xml.XMLObjectWriter;
 import javolution.xml.stream.XMLStreamException;
@@ -130,8 +130,7 @@ public class SccpResource {
     public RemoteSubSystemImpl getRemoteSsn(int spc, int remoteSsn) {
 
         RemoteSubSystemMap<Integer, RemoteSubSystemImpl> remoteSsns = this.remoteSsns;
-        for (FastMap.Entry<Integer, RemoteSubSystemImpl> e = remoteSsns.head(), end = remoteSsns.tail(); (e = e.getNext()) != end; ) {
-            RemoteSubSystemImpl remoteSubSystem = e.getValue();
+        for (RemoteSubSystemImpl remoteSubSystem : remoteSsns.values()) {
             if (remoteSubSystem.getRemoteSpc() == spc && remoteSsn == remoteSubSystem.getRemoteSsn()) {
                 return remoteSubSystem;
             }
@@ -140,7 +139,7 @@ public class SccpResource {
         return null;
     }
 
-    public FastMap<Integer, RemoteSubSystemImpl> getRemoteSsns() {
+    public Map<Integer, RemoteSubSystemImpl> getRemoteSsns() {
         return this.remoteSsns;
     }
 
@@ -170,9 +169,7 @@ public class SccpResource {
 
     public RemoteSignalingPointCodeImpl getRemoteSpcByPC(int remotePC) {
         RemoteSignalingPointCodeMap<Integer, RemoteSignalingPointCodeImpl> remoteSpcs = this.remoteSpcs;
-        for (FastMap.Entry<Integer, RemoteSignalingPointCodeImpl> e = remoteSpcs.head(), end = remoteSpcs.tail(); (e = e
-                .getNext()) != end; ) {
-            RemoteSignalingPointCodeImpl remoteSubSystem = e.getValue();
+        for (RemoteSignalingPointCodeImpl remoteSubSystem : remoteSpcs.values()) {
             if (remoteSubSystem.getRemoteSpc() == remotePC) {
                 return remoteSubSystem;
             }
@@ -181,7 +178,7 @@ public class SccpResource {
         return null;
     }
 
-    public FastMap<Integer, RemoteSignalingPointCodeImpl> getRemoteSpcs() {
+    public Map<Integer, RemoteSignalingPointCodeImpl> getRemoteSpcs() {
         return this.remoteSpcs;
     }
 
@@ -211,8 +208,7 @@ public class SccpResource {
 
     public ConcernedSignalingPointCodeImpl getConcernedSpcByPC(int remotePC) {
         ConcernedSignalingPointCodeMap<Integer, ConcernedSignalingPointCodeImpl> concernedSpcs = this.concernedSpcs;
-        for (FastMap.Entry<Integer, ConcernedSignalingPointCodeImpl> e = concernedSpcs.head(), end = concernedSpcs.tail(); (e = e.getNext()) != end; ) {
-            ConcernedSignalingPointCodeImpl concernedSubSystem = e.getValue();
+        for (ConcernedSignalingPointCodeImpl concernedSubSystem : concernedSpcs.values()) {
             if (concernedSubSystem.getRemoteSpc() == remotePC) {
                 return concernedSubSystem;
             }
@@ -221,7 +217,7 @@ public class SccpResource {
         return null;
     }
 
-    public FastMap<Integer, ConcernedSignalingPointCodeImpl> getConcernedSpcs() {
+    public Map<Integer, ConcernedSignalingPointCodeImpl> getConcernedSpcs() {
         return this.concernedSpcs;
     }
 

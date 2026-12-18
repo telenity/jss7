@@ -24,7 +24,8 @@ package org.mobicents.protocols.ss7.m3ua.impl.parameter;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import javolution.util.FastList;
+import java.util.ArrayList;
+import java.util.List;
 import javolution.xml.XMLFormat;
 import javolution.xml.XMLSerializable;
 import javolution.xml.stream.XMLStreamException;
@@ -97,9 +98,9 @@ public class RoutingKeyImpl extends ParameterImpl implements RoutingKey, XMLSeri
 
     private void decode(byte[] data) {
         int pos = 0;
-        FastList<DestinationPointCode> dpcList = new FastList<>();
-        FastList<ServiceIndicators> serIndList = new FastList<>();
-        FastList<OPCList> opcListList = new FastList<>();
+        List<DestinationPointCode> dpcList = new ArrayList<>();
+        List<ServiceIndicators> serIndList = new ArrayList<>();
+        List<OPCList> opcListList = new ArrayList<>();
 
         while (pos < data.length) {
             short tag = (short) ((data[pos] & 0xff) << 8 | (data[pos + 1] & 0xff));

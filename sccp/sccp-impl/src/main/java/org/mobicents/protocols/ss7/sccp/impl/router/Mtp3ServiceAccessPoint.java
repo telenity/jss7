@@ -22,7 +22,7 @@
 
 package org.mobicents.protocols.ss7.sccp.impl.router;
 
-import javolution.util.FastMap;
+import java.util.Map;
 import javolution.xml.XMLFormat;
 import javolution.xml.XMLSerializable;
 import javolution.xml.stream.XMLStreamException;
@@ -69,7 +69,7 @@ public class Mtp3ServiceAccessPoint implements XMLSerializable {
         return this.dpcList.get(destId);
     }
 
-    public FastMap<Integer, Mtp3Destination> getMtp3Destinations() {
+    public Map<Integer, Mtp3Destination> getMtp3Destinations() {
         return this.dpcList;
     }
 
@@ -93,8 +93,8 @@ public class Mtp3ServiceAccessPoint implements XMLSerializable {
 
     public boolean matches(int dpc, int sls) {
         Mtp3DestinationMap<Integer, Mtp3Destination> dpcList = this.dpcList;
-        for (FastMap.Entry<Integer, Mtp3Destination> e = dpcList.head(), end = dpcList.tail(); (e = e.getNext()) != end; ) {
-            if (e.getValue().match(dpc, sls))
+        for (Mtp3Destination value : dpcList.values()) {
+            if (value.match(dpc, sls))
                 return true;
         }
         return false;
@@ -107,7 +107,7 @@ public class Mtp3ServiceAccessPoint implements XMLSerializable {
 
         boolean isFirst = true;
         Mtp3DestinationMap<Integer, Mtp3Destination> dpcList = this.dpcList;
-        for (FastMap.Entry<Integer, Mtp3Destination> e = dpcList.head(), end = dpcList.tail(); (e = e.getNext()) != end; ) {
+        for (Map.Entry<Integer, Mtp3Destination> e : dpcList.entrySet()) {
             Integer id = e.getKey();
             Mtp3Destination dest = e.getValue();
             if (isFirst)

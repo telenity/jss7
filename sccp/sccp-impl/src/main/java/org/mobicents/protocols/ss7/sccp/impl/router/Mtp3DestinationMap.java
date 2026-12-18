@@ -21,12 +21,12 @@
  */
 package org.mobicents.protocols.ss7.sccp.impl.router;
 
-import javolution.util.FastMap;
+import java.util.LinkedHashMap;
 
 /**
  * @author amit bhayani
  *
  */
-public class Mtp3DestinationMap<Integer, Mtp3Destination> extends FastMap<Integer, Mtp3Destination> {
+public class Mtp3DestinationMap<Integer, Mtp3Destination> extends LinkedHashMap<Integer, Mtp3Destination> {
 
 }

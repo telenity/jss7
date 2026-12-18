@@ -39,7 +39,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-import javolution.util.FastList;
 import javolution.xml.XMLObjectReader;
 import javolution.xml.XMLObjectWriter;
 import javolution.xml.stream.XMLStreamException;
@@ -963,8 +962,8 @@ public class M3UAManagementImpl extends Mtp3UserPartBaseImpl implements M3UAMana
             XMLObjectWriter writer = XMLObjectWriter.newInstance(Files.newOutputStream(Paths.get(persistFile.toString())));
             writer.setBinding(binding);
             writer.setIndentation(TAB_INDENT);
-            writer.write(new FastList<>(aspfactories), ASP_FACTORY_LIST, FastList.class);
-            writer.write(new FastList<>(appServers), AS_LIST, FastList.class);
+            writer.write(new ArrayList<>(aspfactories), ASP_FACTORY_LIST, ArrayList.class);
+            writer.write(new ArrayList<>(appServers), AS_LIST, ArrayList.class);
             writer.write(this.routeManagement.route, DPC_VS_AS_LIST, RouteMap.class);
 
             writer.close();
@@ -985,8 +984,8 @@ public class M3UAManagementImpl extends Mtp3UserPartBaseImpl implements M3UAMana
             reader = XMLObjectReader.newInstance(Files.newInputStream(Paths.get(persistFile.toString())));
 
             reader.setBinding(binding);
-            FastList<AspFactory> persistedAspFactories = reader.read(ASP_FACTORY_LIST, FastList.class);
-            FastList<As> persistedAppServers = reader.read(AS_LIST, FastList.class);
+            List<AspFactory> persistedAspFactories = reader.read(ASP_FACTORY_LIST, ArrayList.class);
+            List<As> persistedAppServers = reader.read(AS_LIST, ArrayList.class);
             aspfactories = new CopyOnWriteArrayList<>(persistedAspFactories);
             appServers = new CopyOnWriteArrayList<>(persistedAppServers);
             this.routeManagement.route = reader.read(DPC_VS_AS_LIST, RouteMap.class);

@@ -22,7 +22,6 @@
 
 package org.mobicents.protocols.ss7.sccp.impl;
 
-import javolution.text.CharArray;
 import javolution.xml.XMLFormat;
 import javolution.xml.XMLSerializable;
 import javolution.xml.stream.XMLStreamException;
@@ -159,12 +158,7 @@ public class RemoteSubSystemImpl implements XMLSerializable, RemoteSubSystem {
             ai.remoteSpc = xml.getAttribute(REMOTE_SPC).toInt();
             ai.remoteSsn = xml.getAttribute(REMOTE_SSN).toInt();
             ai.remoteSsnFlag = xml.getAttribute(REMOTE_SSN_FLAG).toInt();
-            CharArray charArray = xml.getAttribute(MARK_PROHIBITED_WHEN_SPC_RESUMING);
-            if (charArray == null) {
-                ai.markProhibitedWhenSpcResuming = false;
-            } else {
-                ai.markProhibitedWhenSpcResuming = charArray.toBoolean();
-            }
+            ai.markProhibitedWhenSpcResuming = xml.getAttribute(MARK_PROHIBITED_WHEN_SPC_RESUMING, false);
         }
     };
 }

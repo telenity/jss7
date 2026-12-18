@@ -39,7 +39,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import javolution.util.FastList;
 import javolution.xml.XMLFormat;
 import javolution.xml.stream.XMLStreamException;
 
@@ -329,7 +328,7 @@ public class NettyServerImpl implements Server {
                 server.extraHostAddresses[i] = xml.get(EXTRA_HOST_ADDRESS, String.class);
             }
 
-            server.associations = new ArrayList<>(xml.get(ASSOCIATIONS, FastList.class));
+            server.associations = new ArrayList<>(xml.get(ASSOCIATIONS, ArrayList.class));
         }
 
         @Override
@@ -348,7 +347,7 @@ public class NettyServerImpl implements Server {
                     xml.add(s, EXTRA_HOST_ADDRESS, String.class);
                 }
             }
-            xml.add(new FastList<>(server.associations), ASSOCIATIONS, FastList.class);
+            xml.add(new ArrayList<>(server.associations), ASSOCIATIONS, ArrayList.class);
         }
     };
 }
