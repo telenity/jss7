@@ -649,6 +649,14 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                         }
                     }
 
+                    if (!this.stack.getAcceptingIncomingDialogs()) {
+                        this.sendProviderAbort(PAbortCauseType.ResourceLimitation, tcb.getOriginatingTransactionId(), remoteAddress, localAddress,
+                                message.getSls(), message.getProtocolClass().getProtocolClass());
+                        if (logger.isDebugEnabled())
+                            logger.debug("Not accepting incoming dialogs, TCBeginMessage aborted: resourceLimitation");
+                        return;
+                    }
+
                     di = null;
                     try {
                         di = (DialogImpl) this.getNewDialog(localAddress, remoteAddress, message.getSls(), null,
@@ -656,7 +664,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                     } catch (TCAPException e) {
                         this.sendProviderAbort(PAbortCauseType.ResourceLimitation, tcb.getOriginatingTransactionId(), remoteAddress, localAddress,
                                 message.getSls(), message.getProtocolClass().getProtocolClass());
-                        logger.error("Too many registered current dialogs when receiving TCBeginMessage", e);
+                        logger.error("Can not add a new dialog when receiving TCBeginMessage: " + e.getMessage());
                         return;
                     }
                     di.processBegin(tcb, data, localAddress, remoteAddress);

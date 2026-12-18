@@ -61,6 +61,7 @@ public class TCAPStackImpl implements TCAPStack {
 
     private boolean doNotSendProtocolVersion;
     private volatile boolean forwardEnabled;
+    private volatile boolean acceptingIncomingDialogs = true;
 
     public TCAPStackImpl() {
         super();
@@ -247,6 +248,16 @@ public class TCAPStackImpl implements TCAPStack {
     @Override
     public boolean getForwardEnabled() {
         return forwardEnabled;
+    }
+
+    @Override
+    public void setAcceptingIncomingDialogs(boolean val) {
+        acceptingIncomingDialogs = val;
+    }
+
+    @Override
+    public boolean getAcceptingIncomingDialogs() {
+        return acceptingIncomingDialogs;
     }
 
 }

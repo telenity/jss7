@@ -140,4 +140,13 @@ public interface TCAPStack {
 
     boolean getForwardEnabled();
 
+    /**
+     * Off: an incoming TC-BEGIN gets a P-ABORT with cause resourceLimitation before any dialog is created, the answer
+     * given when the dialog limit is reached. A temporary refusal the peer may retry, unlike an application context
+     * rejection. Other messages and outgoing dialogs are not affected. On by default.
+     */
+    void setAcceptingIncomingDialogs(boolean val);
+
+    boolean getAcceptingIncomingDialogs();
+
 }
