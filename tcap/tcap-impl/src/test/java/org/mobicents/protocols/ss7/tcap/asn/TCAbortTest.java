@@ -171,6 +171,36 @@ public class TCAbortTest {
         assertEquals(PAbortCauseType.NoReasonGiven, impl.getPAbortCause());
     }
 
+    @Test
+    public void testRejectedAareWithEmptyAcnOid() throws Exception {
+        // An ACN OID with fewer than two arcs is encoded as an empty OID (06 00), as seen in the field
+        TCAbortMessageImpl tcAbortMessage = new TCAbortMessageImpl();
+        tcAbortMessage.setDestinationTransactionId(getDestTrId());
+        DialogPortion dp = TcapFactory.createDialogPortion();
+        dp.setUnidirectional(false);
+        DialogResponseAPDU aare = TcapFactory.createDialogAPDUResponse();
+        aare.setApplicationContextName(TcapFactory.createApplicationContextName(new long[0]));
+        Result res = TcapFactory.createResult();
+        res.setResultType(ResultType.RejectedPermanent);
+        aare.setResult(res);
+        ResultSourceDiagnostic rsd = TcapFactory.createResultSourceDiagnostic();
+        rsd.setDialogServiceUserType(DialogServiceUserType.NoReasonGive);
+        aare.setResultSourceDiagnostic(rsd);
+        dp.setDialogAPDU(aare);
+        tcAbortMessage.setDialogPortion(dp);
+        AsnOutputStream aos = new AsnOutputStream();
+        tcAbortMessage.encode(aos);
+
+        AsnInputStream ais = new AsnInputStream(aos.toByteArray());
+        ais.readTag();
+        try {
+            new TCAbortMessageImpl().decode(ais);
+            fail("empty ACN OID must not decode");
+        } catch (ParseException e) {
+            assertTrue(e.getMessage(), e.getMessage().startsWith("AsnException while decoding ApplicationContextName"));
+        }
+    }
+
     public final static String dump(byte[] buff, int size, boolean asBits) {
         String s = "";
         for (int i = 0; i < size; i++) {

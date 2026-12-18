@@ -615,6 +615,8 @@ public class AsnInputStream extends InputStream {
     public long[] readObjectIdentifierData(int length) throws AsnException, IOException {
         if (pCBit != 0 || length == Tag.Indefinite_Length)
             throw new AsnException("Failed when parsing the ObjectIdentifier field: this field must be primitive and the length must be defined");
+        if (length == 0)
+            throw new AsnException("Failed when parsing the ObjectIdentifier field: empty content");
         checkLength(length);
         byte[] data = new byte[length];
         read(data);

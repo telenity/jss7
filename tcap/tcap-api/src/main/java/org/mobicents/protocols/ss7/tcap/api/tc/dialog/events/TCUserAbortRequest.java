@@ -59,8 +59,11 @@ public interface TCUserAbortRequest extends DialogRequest {
     public void setUserInformation(UserInformation acn);
 
     /**
-     * Setting of {@link DialogServiceUserType} will create the AARE else ABRT
-     * is formed
+     * Refuses a received dialogue (Q.774 Table 3 note 3): {@link DialogServiceUserType#AcnNotSupported} is
+     * application-context-name-not-supported; {@link DialogServiceUserType#Null} and
+     * {@link DialogServiceUserType#NoReasonGive} are dialogue-refused (Q.774 3.2.1). A rejected AARE is formed
+     * only while the dialogue is not yet established and an AARQ was received; its ACN defaults to the proposed
+     * one. Otherwise an ABRT is formed when the dialogue portion is in use, and the reason is not sent.
      *
      * @param dialogServiceUserType
      */

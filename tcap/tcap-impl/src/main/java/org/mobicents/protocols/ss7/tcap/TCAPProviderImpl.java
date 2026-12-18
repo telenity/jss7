@@ -584,18 +584,26 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                         TCUnidentifiedMessage tcUnidentified = new TCUnidentifiedMessage();
                         tcUnidentified.decode(ais);
                         if (tcUnidentified.getOriginatingTransactionId() != null) {
-                            if (e.getPAbortCauseType() != null) {
-                                this.sendProviderAbort(e.getPAbortCauseType(), tcUnidentified.getOriginatingTransactionId(), remoteAddress, localAddress,
-                                        message.getSls(), message.getProtocolClass().getProtocolClass());
-                            } else {
-                                this.sendProviderAbort(PAbortCauseType.BadlyFormattedTxPortion, tcUnidentified.getOriginatingTransactionId(), remoteAddress,
-                                        localAddress, message.getSls(), message.getProtocolClass().getProtocolClass());
-                            }
+                            PAbortCauseType cause = e.getPAbortCauseType();
+                            if (cause == null)
+                                cause = PAbortCauseType.BadlyFormattedTxPortion;
+                            this.sendProviderAbort(cause, tcUnidentified.getOriginatingTransactionId(), remoteAddress, localAddress,
+                                    message.getSls(), message.getProtocolClass().getProtocolClass());
+                            // Q.774 3.3.4 / Table 7 (CONTINUE, OTID derivable, DTID assigned): our end returns to idle too
+                            this.abortMalformed(tcUnidentified.getDestinationTransactionId(), cause, localAddress, remoteAddress);
                         }
                         return;
                     }
 
-                    long dialogId = Utils.decodeTransactionId(tcm.getDestinationTransactionId());
+                    byte[] continueDtid = tcm.getDestinationTransactionId();
+                    if (continueDtid.length == 0 || continueDtid.length > 4) {
+                        // Q.773 SIZE(1..4); Q.774 3.3.4: OTID derivable, so Abort the originator
+                        logger.warn("TC-CONTINUE: DTID of " + continueDtid.length + " octets");
+                        this.sendProviderAbort(PAbortCauseType.BadlyFormattedTxPortion, tcm.getOriginatingTransactionId(), remoteAddress,
+                                localAddress, message.getSls(), message.getProtocolClass().getProtocolClass());
+                        return;
+                    }
+                    long dialogId = Utils.decodeTransactionId(continueDtid);
                     DialogImpl di = this.dialogs.get(dialogId);
                     if (di == null) {
                         logger.warn("TC-CONTINUE: No dialog/transaction for id: " + dialogId);
@@ -655,11 +663,17 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                     break;
 
                 case TCEndMessage._TAG:
-                    TCEndMessage teb = null;
+                    TCEndMessage teb = TcapFactory.createTCEndMessage();
                     try {
-                        teb = TcapFactory.createTCEndMessage(ais);
+                        teb.decode(ais);
                     } catch (ParseException e) {
                         logger.error("ParseException when parsing TCEndMessage: ", e);
+                        // Q.774 3.3.4 / Table 7 (END, DTID assigned): discard, return to idle, advise the user; nothing to the peer.
+                        // The DTID is read before the bad part
+                        PAbortCauseType cause = e.getPAbortCauseType();
+                        if (cause == null)
+                            cause = PAbortCauseType.BadlyFormattedTxPortion;
+                        this.abortMalformed(teb.getDestinationTransactionId(), cause, localAddress, remoteAddress);
                         return;
                     }
 
@@ -673,12 +687,18 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                     break;
 
                 case TCAbortMessage._TAG:
-                    TCAbortMessage tub = null;
+                    TCAbortMessage tub = TcapFactory.createTCAbortMessage();
                     try {
-                        tub = TcapFactory.createTCAbortMessage(ais);
+                        tub.decode(ais);
                     } catch (ParseException e) {
                         logger.error("ParseException when parsing TCAbortMessage: ", e);
-                        return;
+                        // Q.774 Table 7 (ABORT, DTID assigned): discard, return to idle, advise the user; cause per 3.2.2.1. Drops the bad dialogue portion
+                        // only a full 4-octet DTID (our OTID length) is trusted after a parse error; any other is ignored as
+                        // before. A parsable ABORT, like END and CONTINUE, still looks up a shorter DTID zero-padded
+                        byte[] dtid = tub.getDestinationTransactionId();
+                        if (dtid == null || dtid.length != 4)
+                            return;
+                        tub.setPAbortCause(PAbortCauseType.AbnormalDialogue);
                     }
 
                     dialogId = Utils.decodeTransactionId(tub.getDestinationTransactionId());
@@ -710,6 +730,22 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
         } catch (Exception e) {
             logger.error(String.format("Error while decoding Rx SccpMessage=%s", message), e);
         }
+    }
+
+    /**
+     * Ends the dialogue named by the DTID of a message that could not be decoded: TC-P-ABORT to the user and release.
+     * A DTID outside Q.773 SIZE(1..4) or one with no dialogue is ignored.
+     */
+    private void abortMalformed(byte[] dtid, PAbortCauseType cause, SccpAddress localAddress, SccpAddress remoteAddress) {
+        if (dtid == null || dtid.length == 0 || dtid.length > 4)
+            return;
+        DialogImpl di = this.dialogs.get(Utils.decodeTransactionId(dtid));
+        if (di == null)
+            return;
+        TCAbortMessage abort = TcapFactory.createTCAbortMessage();
+        abort.setDestinationTransactionId(dtid);
+        abort.setPAbortCause(cause);
+        di.processAbort(abort, localAddress, remoteAddress);
     }
 
     private void unrecognizedPackageType(SccpDataMessage message, SccpAddress localAddress, SccpAddress remoteAddress, AsnInputStream ais, int tag)

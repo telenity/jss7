@@ -790,32 +790,36 @@ public class DialogImpl implements Dialog {
             this.dialogLock.lock();
 
             if (this.state == TRPseudoState.InitialReceived || this.state == TRPseudoState.Active) {
+                // Q.774 Table 3 note 3 / 3.2.2.1: a refusal (any diagnostic; null and no-reason-given both mean
+                // dialogue-refused) forms a rejected AARE only before the dialogue is established, else ABRT
+                boolean dialogueUsed = this.lastACN != null;
+                DialogServiceUserType reason = event.getDialogServiceUserType();
+                boolean refuse = reason != null && dialogueUsed && this.state == TRPseudoState.InitialReceived;
                 DialogPortion dp = null;
-                if (event.getUserInformation() != null || event.getDialogServiceUserType() != null) {
+                if (dialogueUsed || event.getUserInformation() != null) {
                     // User information can be absent in TCAP V1
 
                     dp = TcapFactory.createDialogPortion();
                     dp.setUnidirectional(false);
 
-                    if (event.getDialogServiceUserType() != null) {
-                        // ITU-T Q.774 dialogue refusal / abnormal procedures:
+                    if (refuse) {
                         // encode a rejected AARE response with result-source-diagnostic.
                         DialogResponseAPDU apdu = TcapFactory.createDialogAPDUResponse();
                         apdu.setDoNotSendProtocolVersion(this.provider.getStack().getDoNotSendProtocolVersion());
-                        apdu.setApplicationContextName(event.getApplicationContextName());
+                        apdu.setApplicationContextName(event.getApplicationContextName() != null
+                                ? event.getApplicationContextName() : this.lastACN);
                         apdu.setUserInformation(event.getUserInformation());
 
                         Result res = TcapFactory.createResult();
                         res.setResultType(ResultType.RejectedPermanent);
                         ResultSourceDiagnostic rsd = TcapFactory.createResultSourceDiagnostic();
-                        rsd.setDialogServiceUserType(event.getDialogServiceUserType());
+                        rsd.setDialogServiceUserType(reason);
                         apdu.setResultSourceDiagnostic(rsd);
                         apdu.setResult(res);
                         dp.setDialogAPDU(apdu);
                     } else {
-                        // ITU-T Q.774 abnormal procedures for TC-U-ABORT after AARQ:
-                        // encode an ABRT APDU with abort-source dialogue-service-user;
-                        // optional user information is carried in the ABRT user-information field.
+                        // ABRT with abort-source dialogue-service-user; optional user
+                        // information is carried in the ABRT user-information field.
                         DialogAbortAPDU dapdu = TcapFactory.createDialogAPDUAbort();
 
                         AbortSource as = TcapFactory.createAbortSource();
@@ -1173,7 +1177,7 @@ public class DialogImpl implements Dialog {
                     logger.error("Received Begin primitive, but state is not: " + TRPseudoState.Idle + ". Dialog: "
                             + this);
                 }
-                this.sendAbnormalDialog();
+                this.sendAbnormalDialog(PAbortCauseType.ResourceLimitation);
                 return;
             }
 
@@ -1198,7 +1202,7 @@ public class DialogImpl implements Dialog {
                     if (logger.isEnabledFor(Level.ERROR)) {
                         logger.error("Received non-Request APDU: " + apdu.getType() + ". Dialog: " + this);
                     }
-                    this.sendAbnormalDialog();
+                    this.sendAbnormalDialog(PAbortCauseType.AbnormalDialogue);
                     return;
                 }
                 DialogRequestAPDU requestAPDU = (DialogRequestAPDU) apdu;
@@ -1249,7 +1253,7 @@ public class DialogImpl implements Dialog {
                         if (logger.isEnabledFor(Level.ERROR)) {
                             logger.error("Received non-Response APDU: " + apdu.getType() + ". Dialog: " + this);
                         }
-                        this.sendAbnormalDialog();
+                        this.sendAbnormalDialog(PAbortCauseType.AbnormalDialogue);
                         return;
                     }
                     DialogResponseAPDU responseAPDU = (DialogResponseAPDU) apdu;
@@ -1266,7 +1270,7 @@ public class DialogImpl implements Dialog {
                     // if AARQ was sent in TC-BEGIN, the first backward TC-CONTINUE
                     // must include AARE; otherwise report P-Abort locally and send ABRT.
 
-                    sendAbnormalDialog();
+                    sendAbnormalDialog(PAbortCauseType.AbnormalDialogue);
                     return;
 
                 }
@@ -1295,7 +1299,7 @@ public class DialogImpl implements Dialog {
                     logger.error("Received Continue primitive, but state is not proper: " + this.state
                             + ", Dialog: " + this);
                 }
-                this.sendAbnormalDialog();
+                this.sendAbnormalDialog(PAbortCauseType.ResourceLimitation);
             }
 
         } finally {
@@ -1334,7 +1338,8 @@ public class DialogImpl implements Dialog {
                             logger.error("Received non-Response APDU: " + apdu.getType() + ". Dialog: " + this);
                         }
                         // ITU-T Q.774 dialogue control: a Dialogue APDU in TC-END must be
-                        // a response; there is no further TC-END response to carry ABRT.
+                        // a response; the transaction is over, so only the local user is told.
+                        deliverPAbort(PAbortCauseType.AbnormalDialogue);
                         return;
                     }
                     DialogResponseAPDU responseAPDU = (DialogResponseAPDU) apdu;
@@ -1411,13 +1416,7 @@ public class DialogImpl implements Dialog {
                 }
 
                 if (type != null) {
-
-                    TCPAbortIndicationImpl tcAbortIndication = (TCPAbortIndicationImpl) ((DialogPrimitiveFactoryImpl) this.provider
-                            .getDialogPrimitiveFactory()).createPAbortIndication(this);
-                    tcAbortIndication.setPAbortCause(type);
-
-                    this.provider.deliver(this, tcAbortIndication);
-
+                    deliverPAbort(type);
                 } else {
                     TCUserAbortIndicationImpl tcUAbortIndication = (TCUserAbortIndicationImpl) ((DialogPrimitiveFactoryImpl) this.provider
                             .getDialogPrimitiveFactory()).createUAbortIndication(this);
@@ -1441,9 +1440,19 @@ public class DialogImpl implements Dialog {
         }
     }
 
-    protected void sendAbnormalDialog() {
+    private void deliverPAbort(PAbortCauseType cause) {
+        TCPAbortIndicationImpl indication = (TCPAbortIndicationImpl) ((DialogPrimitiveFactoryImpl) this.provider
+                .getDialogPrimitiveFactory()).createPAbortIndication(this);
+        indication.setPAbortCause(cause);
+        this.provider.deliver(this, indication);
+    }
 
-        TCPAbortIndicationImpl tcAbortIndication = null;
+    /**
+     * Sends ABRT (abort-source provider) when the peer transaction is known, then reports a local
+     * TC-P-ABORT with the given cause.
+     */
+    protected void sendAbnormalDialog(PAbortCauseType localCause) {
+
         try {
             this.dialogLock.lock();
 
@@ -1479,10 +1488,7 @@ public class DialogImpl implements Dialog {
 
                 // Report the provider abort to local TC-user code.
                 if (state != TRPseudoState.Expunged) {
-                    tcAbortIndication = (TCPAbortIndicationImpl) ((DialogPrimitiveFactoryImpl) this.provider
-                            .getDialogPrimitiveFactory()).createPAbortIndication(this);
-                    tcAbortIndication.setPAbortCause(PAbortCauseType.ResourceLimitation);
-                    this.provider.deliver(this, tcAbortIndication);
+                    deliverPAbort(localCause);
                 }
             } finally {
                 this.release();
@@ -1719,34 +1725,27 @@ public class DialogImpl implements Dialog {
     }
 
     private void scheduleIdleTimer() {
-        IdleTimerTask t = new IdleTimerTask();
-        t.d = this;
-        this.idleTimerFuture = this.executor.schedule(t, this.idleTaskTimeout, TimeUnit.MILLISECONDS);
+        this.idleTimerFuture = this.executor.schedule(this::onIdleTimeout, this.idleTaskTimeout, TimeUnit.MILLISECONDS);
     }
 
-    private class IdleTimerTask implements Runnable {
-        DialogImpl d;
+    private void onIdleTimeout() {
+        try {
+            dialogLock.lock();
+            idleTimerFuture = null;
 
-        public void run() {
-            try {
-                dialogLock.lock();
-                d.idleTimerFuture = null;
-
-                d.idleTimerActionTaken = false;
-                d.idleTimerInvoked = true;
-                provider.timeout(d);
-                if (d.idleTimerActionTaken) {
-                    startIdleTimer();
-                } else {
-                    sendAbnormalDialog();
-                }
-
-            } finally {
-                d.idleTimerInvoked = false;
-                dialogLock.unlock();
+            idleTimerActionTaken = false;
+            idleTimerInvoked = true;
+            provider.timeout(this);
+            if (idleTimerActionTaken) {
+                startIdleTimer();
+            } else {
+                sendAbnormalDialog(PAbortCauseType.ResourceLimitation);
             }
-        }
 
+        } finally {
+            idleTimerInvoked = false;
+            dialogLock.unlock();
+        }
     }
 
     // Indication callbacks from invoke timers/FSM.

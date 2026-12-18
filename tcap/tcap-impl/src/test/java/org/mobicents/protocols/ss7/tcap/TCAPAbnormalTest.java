@@ -22,11 +22,14 @@
 
 package org.mobicents.protocols.ss7.tcap;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -37,7 +40,21 @@ import org.mobicents.protocols.ss7.sccp.message.SccpDataMessage;
 import org.mobicents.protocols.ss7.sccp.parameter.SccpAddress;
 import org.mobicents.protocols.ss7.tcap.api.TCAPSendException;
 import org.mobicents.protocols.ss7.tcap.api.tc.dialog.TRPseudoState;
+import org.mobicents.protocols.asn.AsnOutputStream;
+import org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TCUserAbortIndication;
+import org.mobicents.protocols.ss7.tcap.asn.AbortSourceType;
+import org.mobicents.protocols.ss7.tcap.asn.DialogPortion;
+import org.mobicents.protocols.ss7.tcap.asn.DialogServiceUserType;
+import org.mobicents.protocols.ss7.tcap.asn.DialogRequestAPDU;
+import org.mobicents.protocols.ss7.tcap.asn.Encodable;
 import org.mobicents.protocols.ss7.tcap.asn.TcapFactory;
+import org.mobicents.protocols.ss7.tcap.asn.comp.TCContinueMessage;
+import org.mobicents.protocols.ss7.tcap.asn.comp.TCEndMessage;
+import org.mobicents.protocols.ss7.tcap.asn.comp.TCAbortMessage;
+import org.mobicents.protocols.ss7.tcap.asn.DialogResponseAPDU;
+import org.mobicents.protocols.ss7.tcap.asn.Result;
+import org.mobicents.protocols.ss7.tcap.asn.ResultSourceDiagnostic;
+import org.mobicents.protocols.ss7.tcap.asn.ResultType;
 import org.mobicents.protocols.ss7.tcap.asn.UserInformation;
 import org.mobicents.protocols.ss7.tcap.asn.Utils;
 import org.mobicents.protocols.ss7.tcap.asn.comp.Invoke;
@@ -421,7 +438,8 @@ public class TCAPAbnormalTest extends SccpHarness {
         client.compareEvents(clientExpectedEvents);
         server.compareEvents(serverExpectedEvents);
 
-        assertEquals(client.pAbortCauseType, PAbortCauseType.ResourceLimitation);
+        // first backward TC-CONTINUE without AARE after an AARQ: abnormal dialogue, not congestion
+        assertEquals(client.pAbortCauseType, PAbortCauseType.AbnormalDialogue);
         assertEquals(server.pAbortCauseType, PAbortCauseType.AbnormalDialogue);
     }
 
@@ -499,6 +517,213 @@ public class TCAPAbnormalTest extends SccpHarness {
         assertEquals(TRPseudoState.Expunged, client.getCurDialog().getState());
         client.compareEvents(clientExpectedEvents);
         server.compareEvents(serverExpectedEvents);
+    }
+
+    /**
+     * TC-BEGIN, then a TC-END carrying an AARQ instead of an AARE: the local user gets a
+     * TC-P-ABORT (abnormal dialogue) before the dialog is released.
+     */
+    @Test
+    public void endWithNonResponseApduReportsPAbort() throws Exception {
+        assertClientPAbortOn(dtid -> {
+            TCEndMessage end = TcapFactory.createTCEndMessage();
+            end.setDestinationTransactionId(dtid);
+            DialogPortion dp = TcapFactory.createDialogPortion();
+            dp.setUnidirectional(false);
+            DialogRequestAPDU aarq = TcapFactory.createDialogAPDURequest();
+            aarq.setApplicationContextName(TcapFactory.createApplicationContextName(new long[] { 0, 4, 0, 0, 1, 0, 25, 3 }));
+            dp.setDialogAPDU(aarq);
+            end.setDialogPortion(dp);
+            return end;
+        });
+    }
+
+    /**
+     * TC-BEGIN, then the peer sends the message built for the client's DTID: the client gets
+     * TC-P-ABORT (abnormal dialogue) and the dialog is released.
+     */
+    private void assertClientPAbortOn(java.util.function.Function<byte[], Encodable> message) throws Exception {
+        assertClientPAbortOn(message, PAbortCauseType.AbnormalDialogue);
+    }
+
+    private void assertClientPAbortOn(java.util.function.Function<byte[], Encodable> message, PAbortCauseType cause) throws Exception {
+        long stamp = System.currentTimeMillis();
+        List<TestEvent> clientExpectedEvents = new ArrayList<>();
+        clientExpectedEvents.add(TestEvent.createSentEvent(EventType.Begin, null, 0, stamp));
+        clientExpectedEvents.add(TestEvent.createReceivedEvent(EventType.PAbort, null, 1, stamp + WAIT_TIME));
+        clientExpectedEvents.add(TestEvent.createReceivedEvent(EventType.DialogRelease, null, 2, stamp + WAIT_TIME));
+
+        CountDownLatch latch = new CountDownLatch(1);
+        client.setDoneLatch(latch);
+
+        client.startClientDialog();
+        client.sendBegin();
+        Thread.sleep(WAIT_TIME);
+
+        Encodable msg = message.apply(Utils.encodeTransactionId(client.getCurDialog().getLocalDialogId()));
+        AsnOutputStream aos = new AsnOutputStream();
+        msg.encode(aos);
+        this.sccpProvider2.send(this.sccpProvider2.getMessageFactory().createDataMessageClass1(peer1Address, peer2Address,
+                aos.toByteArray(), 0, 0, false, null, null));
+        latch.await(_LATCH_TIMEOUT, TimeUnit.MILLISECONDS);
+
+        client.compareEvents(clientExpectedEvents);
+        assertEquals(cause, client.pAbortCauseType);
+        assertEquals(TRPseudoState.Expunged, client.getCurDialog().getState());
+    }
+
+    private TCUserAbortIndication receivedUAbort(EventTestHarness h) {
+        for (TestEvent e : h.observedEvents) {
+            if (!e.isSent() && e.getEventType() == EventType.UAbort)
+                return (TCUserAbortIndication) e.getEvent();
+        }
+        fail("no TC-U-ABORT indication");
+        return null;
+    }
+
+    private TCUserAbortIndication abortAfterBegin(boolean continueFirst, DialogServiceUserType type) throws Exception {
+        CountDownLatch latch = new CountDownLatch(1);
+        client.setDoneLatch(latch);
+        client.startClientDialog();
+        client.sendBegin();
+        Thread.sleep(WAIT_TIME);
+        if (continueFirst) {
+            server.sendContinue();
+            Thread.sleep(WAIT_TIME);
+        }
+        server.sendAbort(null, null, type);
+        latch.await(_LATCH_TIMEOUT, TimeUnit.MILLISECONDS);
+        return receivedUAbort(client);
+    }
+
+    /**
+     * Q.774 3.2.2.1: a TC-U-ABORT on a dialogue begun with an AARQ carries an ABRT even without
+     * a reason or user information.
+     */
+    @Test
+    public void userAbortAfterAarqCarriesAbrt() throws Exception {
+        TCUserAbortIndication ind = abortAfterBegin(false, null);
+        assertTrue(ind.IsAbrtApdu());
+        assertEquals(AbortSourceType.User, ind.getAbortSource().getAbortSourceType());
+    }
+
+    /**
+     * Q.774 Table 3 note 3: no rejected AARE once the dialogue is established; the reason is dropped
+     * and an ABRT is sent.
+     */
+    @Test
+    public void userAbortReasonInActiveStateCarriesAbrt() throws Exception {
+        TCUserAbortIndication ind = abortAfterBegin(true, DialogServiceUserType.NoReasonGive);
+        assertTrue(ind.IsAbrtApdu());
+        assertFalse(ind.IsAareApdu());
+    }
+
+    /**
+     * Q.774 3.2.1: dialogue-refused may carry diagnostic dialogue-service-user (null); it is still a rejected AARE.
+     */
+    @Test
+    public void refusalWithNullDiagnosticIsRejectedAare() throws Exception {
+        TCUserAbortIndication ind = abortAfterBegin(false, DialogServiceUserType.Null);
+        assertTrue(ind.IsAareApdu());
+        assertEquals(DialogServiceUserType.Null, ind.getResultSourceDiagnostic().getDialogServiceUserType());
+    }
+
+    /**
+     * A TC-ABORT with a readable DTID but a malformed dialogue portion (rejected AARE with an empty
+     * ACN OID, seen in the field) releases the dialog with TC-P-ABORT instead of waiting for the timeout.
+     */
+    @Test
+    public void malformedAbortReleasesDialog() throws Exception {
+        assertClientPAbortOn(dtid -> {
+            TCAbortMessage abort = TcapFactory.createTCAbortMessage();
+            abort.setDestinationTransactionId(dtid);
+            abort.setDialogPortion(rejectedAareWithEmptyAcn());
+            return abort;
+        });
+    }
+
+    /**
+     * Our OTIDs are always 4 octets: a malformed TC-ABORT whose DTID is shorter (leading zeros dropped) is not for
+     * this dialog and leaves it alone.
+     */
+    @Test
+    public void malformedAbortWithShortDtidIsIgnored() throws Exception {
+        client.startClientDialog();
+        client.sendBegin();
+        Thread.sleep(WAIT_TIME);
+
+        byte[] dtid = Utils.encodeTransactionId(client.getCurDialog().getLocalDialogId());
+        int from = 0;
+        while (from < dtid.length - 1 && dtid[from] == 0)
+            from++;
+        assertTrue("test needs an id with a leading zero octet", from > 0);
+
+        TCAbortMessage abort = TcapFactory.createTCAbortMessage();
+        abort.setDestinationTransactionId(Arrays.copyOfRange(dtid, from, dtid.length));
+        abort.setDialogPortion(rejectedAareWithEmptyAcn());
+        AsnOutputStream aos = new AsnOutputStream();
+        abort.encode(aos);
+        this.sccpProvider2.send(this.sccpProvider2.getMessageFactory().createDataMessageClass1(peer1Address, peer2Address,
+                aos.toByteArray(), 0, 0, false, null, null));
+        Thread.sleep(WAIT_TIME);
+
+        assertEquals(TRPseudoState.InitialSent, client.getCurDialog().getState());
+    }
+
+    /**
+     * Q.774 3.3.4 / Table 7 (END, DTID assigned): a TC-END that cannot be decoded is discarded and the
+     * transaction returns to idle with TC-P-ABORT to the user; nothing is sent to the peer.
+     */
+    @Test
+    public void malformedEndReleasesDialog() throws Exception {
+        assertClientPAbortOn(dtid -> {
+            TCEndMessage end = TcapFactory.createTCEndMessage();
+            end.setDestinationTransactionId(dtid);
+            end.setDialogPortion(rejectedAareWithEmptyAcn());
+            return end;
+        }, PAbortCauseType.BadlyFormattedTxPortion);
+    }
+
+    /**
+     * Q.774 3.3.4 / Table 7 (CONTINUE, OTID derivable, DTID assigned): besides the Abort sent to the
+     * peer, the local transaction returns to idle with TC-P-ABORT to the user.
+     */
+    @Test
+    public void malformedContinueReleasesDialog() throws Exception {
+        assertClientPAbortOn(dtid -> {
+            TCContinueMessage tcm = TcapFactory.createTCContinueMessage();
+            tcm.setOriginatingTransactionId(new byte[] { 0x11, 0x22, 0x33, 0x44 });
+            tcm.setDestinationTransactionId(dtid);
+            tcm.setDialogPortion(rejectedAareWithEmptyAcn());
+            return tcm;
+        }, PAbortCauseType.BadlyFormattedTxPortion);
+    }
+
+    private DialogPortion rejectedAareWithEmptyAcn() {
+        DialogPortion dp = TcapFactory.createDialogPortion();
+        dp.setUnidirectional(false);
+        DialogResponseAPDU aare = TcapFactory.createDialogAPDUResponse();
+        aare.setApplicationContextName(TcapFactory.createApplicationContextName(new long[0]));
+        Result res = TcapFactory.createResult();
+        res.setResultType(ResultType.RejectedPermanent);
+        aare.setResult(res);
+        ResultSourceDiagnostic rsd = TcapFactory.createResultSourceDiagnostic();
+        rsd.setDialogServiceUserType(DialogServiceUserType.NoReasonGive);
+        aare.setResultSourceDiagnostic(rsd);
+        dp.setDialogAPDU(aare);
+        return dp;
+    }
+
+    /**
+     * A refusal before the dialogue is established is a rejected AARE; without an ACN in the
+     * request it names the proposed one.
+     */
+    @Test
+    public void refusalInInitialReceivedIsRejectedAare() throws Exception {
+        TCUserAbortIndication ind = abortAfterBegin(false, DialogServiceUserType.AcnNotSupported);
+        assertTrue(ind.IsAareApdu());
+        assertEquals(DialogServiceUserType.AcnNotSupported, ind.getResultSourceDiagnostic().getDialogServiceUserType());
+        assertArrayEquals(EventTestHarness._ACN_, ind.getApplicationContextName().getOid());
     }
 
     /**
