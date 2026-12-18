@@ -183,7 +183,7 @@ public class SentInvokeTableTest extends SccpHarness {
         badLinked.setInvokeId(2);
         badLinked.setLinkedId(-128);
         out = dialog.processOperationsState(Collections.<Component> singletonList(badLinked));
-        assertEquals(InvokeProblemType.UnrechognizedLinkedID, ((Reject) out.get(0)).getProblem().getInvokeProblemType());
+        assertEquals(InvokeProblemType.UnrecognizedLinkedID, ((Reject) out.get(0)).getProblem().getInvokeProblemType());
 
         // ended ids can be used again
         dialog.sendComponent(invoke(provider, -128));

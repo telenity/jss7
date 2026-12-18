@@ -51,7 +51,7 @@ public enum NumberingPlan {
     /**
      * Recommendations E.210, 211
      */
-    MERITIME_MOBILE(5),
+    MARITIME_MOBILE(5),
     /**
      * Recommendation E.212
      */
@@ -93,7 +93,7 @@ public enum NumberingPlan {
             case 4:
                 return TELEX;
             case 5:
-                return MERITIME_MOBILE;
+                return MARITIME_MOBILE;
             case 6:
                 return LAND_MOBILE;
             case 7:

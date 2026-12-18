@@ -60,7 +60,7 @@ public enum PAbortCauseType {
      */
     ResourceLimitation(4),
 
-    // Next vanues are not there in specs, but used locally
+    // Next values are not there in specs, but used locally
     /**
      * - TC-Abort has been received with abortSourceType==Provider and no AbortSource is given
      * - abnormal dialog state for a receiving message

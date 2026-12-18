@@ -34,13 +34,13 @@ public enum ReturnCauseValue {
     NO_TRANSLATION_FOR_ADDRESS(0x1),
     SUBSYSTEM_CONGESTION(0x2),
     SUBSYSTEM_FAILURE(0x3),
-    UNEQUIPED_USER(0x4),
+    UNEQUIPPED_USER(0x4),
     MTP_FAILURE(0x5),
     NETWORK_CONGESTION(0x6),
-    UNQALIFIED(0x7),
+    UNQUALIFIED(0x7),
     ERR_IN_MSG_TRANSPORT(0x8),
     ERR_IN_LOCAL_PROCESSING(0x9),
-    CANNOT_REASEMBLE(0xA),
+    CANNOT_REASSEMBLE(0xA),
     SCCP_FAILURE(0xB),
     HOP_COUNTER_VIOLATION(0xC),
     SEG_NOT_SUPPORTED(0xD),
@@ -67,19 +67,19 @@ public enum ReturnCauseValue {
             case 0x3:
                 return SUBSYSTEM_FAILURE;
             case 0x4:
-                return UNEQUIPED_USER;
+                return UNEQUIPPED_USER;
             case 0x5:
                 return MTP_FAILURE;
             case 0x6:
                 return NETWORK_CONGESTION;
             case 0x7:
-                return UNQALIFIED;
+                return UNQUALIFIED;
             case 0x8:
                 return ERR_IN_MSG_TRANSPORT;
             case 0x9:
                 return ERR_IN_LOCAL_PROCESSING;
             case 0xA:
-                return CANNOT_REASEMBLE;
+                return CANNOT_REASSEMBLE;
             case 0xB:
                 return SCCP_FAILURE;
             case 0xC:
@@ -89,7 +89,7 @@ public enum ReturnCauseValue {
             case 0xE:
                 return SEG_FAILURE;
             default:
-                return UNQALIFIED;
+                return UNQUALIFIED;
 
         }
     }

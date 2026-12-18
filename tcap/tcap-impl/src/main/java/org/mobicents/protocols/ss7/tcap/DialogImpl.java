@@ -1522,7 +1522,7 @@ public class DialogImpl implements Dialog {
                         logger.error(String.format("Rx : %s but no sent Invoke for linkedId exists", ci));
 
                         Problem p = new ProblemImpl();
-                        p.setInvokeProblemType(InvokeProblemType.UnrechognizedLinkedID);
+                        p.setInvokeProblemType(InvokeProblemType.UnrecognizedLinkedID);
                         this.addReject(resultingIndications, ci.getInvokeId(), p);
                     } else {
                         if (invoke != null) {

@@ -39,7 +39,7 @@ public class ReturnCauseImpl extends AbstractParameter implements ReturnCause {
     private ReturnCauseValue value;
 
     public ReturnCauseImpl() {
-        value = ReturnCauseValue.UNQALIFIED;
+        value = ReturnCauseValue.UNQUALIFIED;
     }
 
     public ReturnCauseImpl(ReturnCauseValue value) {
