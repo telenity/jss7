@@ -39,6 +39,7 @@ import org.mobicents.protocols.ss7.tcap.asn.comp.OperationCode;
 import org.mobicents.protocols.ss7.tcap.asn.comp.OperationCodeType;
 import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnResultLast;
 import org.mobicents.protocols.ss7.tcap.asn.comp.TCEndMessage;
+import org.mobicents.protocols.ss7.tcap.asn.ResultType;
 
 public class TcEndTest {
 
@@ -544,5 +545,62 @@ public class TcEndTest {
         TCAPTestUtils.compareArrays(b, encoded);
 
 
+    }
+
+    /**
+     * TC-END from a field capture: 2-octet DTID, AARE with protocol-version, component portion in indefinite length.
+     */
+    private static final byte[] CAPTURED_END_INDEFINITE_COMPONENTS = hex(
+            "64394902a5d86b2a2828060700118605010101a01d611b80020780a109060704000001001902a203020100a305a103020100"
+                    + "6c80a2030201010000");
+
+    /**
+     * TC-END from a field capture: 2-octet DTID, AARE without protocol-version.
+     */
+    private static final byte[] CAPTURED_END_AARE_WITHOUT_PV = hex(
+            "64334902a08c6b262824060700118605010101a0196117a109060704000001001402a203020100a305a1030201006c05a203020101");
+
+    @Test
+    public void capturedEndWithIndefiniteComponentPortion() throws Exception {
+        TCEndMessage tcm = decodeEnd(CAPTURED_END_INDEFINITE_COMPONENTS);
+
+        assertArrayEquals(new byte[]{(byte) 0xa5, (byte) 0xd8}, tcm.getDestinationTransactionId());
+        DialogResponseAPDU aare = (DialogResponseAPDU) tcm.getDialogPortion().getDialogAPDU();
+        assertNotNull(aare.getProtocolVersion());
+        assertArrayEquals(new long[]{0, 4, 0, 0, 1, 0, 25, 2}, aare.getApplicationContextName().getOid());
+        assertEquals(ResultType.Accepted, aare.getResult().getResultType());
+        assertOneBareReturnResultLast(tcm);
+    }
+
+    @Test
+    public void capturedEndWithAareWithoutProtocolVersion() throws Exception {
+        TCEndMessage tcm = decodeEnd(CAPTURED_END_AARE_WITHOUT_PV);
+
+        assertArrayEquals(new byte[]{(byte) 0xa0, (byte) 0x8c}, tcm.getDestinationTransactionId());
+        DialogResponseAPDU aare = (DialogResponseAPDU) tcm.getDialogPortion().getDialogAPDU();
+        assertNull(aare.getProtocolVersion());
+        assertArrayEquals(new long[]{0, 4, 0, 0, 1, 0, 20, 2}, aare.getApplicationContextName().getOid());
+        assertEquals(ResultType.Accepted, aare.getResult().getResultType());
+        assertOneBareReturnResultLast(tcm);
+    }
+
+    private static TCEndMessage decodeEnd(byte[] b) throws Exception {
+        AsnInputStream ais = new AsnInputStream(b);
+        assertEquals(TCEndMessage._TAG, ais.readTag());
+        return TcapFactory.createTCEndMessage(ais);
+    }
+
+    private static void assertOneBareReturnResultLast(TCEndMessage tcm) {
+        assertEquals(1, tcm.getComponent().size());
+        ReturnResultLast rrl = (ReturnResultLast) tcm.getComponent().get(0);
+        assertEquals(Integer.valueOf(1), rrl.getInvokeId());
+        assertNull(rrl.getOperationCode());
+    }
+
+    private static byte[] hex(String s) {
+        byte[] b = new byte[s.length() / 2];
+        for (int i = 0; i < b.length; i++)
+            b[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16);
+        return b;
     }
 }
