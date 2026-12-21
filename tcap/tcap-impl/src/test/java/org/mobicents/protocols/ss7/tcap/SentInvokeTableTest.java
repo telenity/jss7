@@ -33,6 +33,7 @@ import org.mobicents.protocols.ss7.tcap.asn.comp.Problem;
 import org.mobicents.protocols.ss7.tcap.asn.comp.ProblemType;
 import org.mobicents.protocols.ss7.tcap.asn.comp.Reject;
 import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnError;
+import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnErrorProblemType;
 import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnResultLast;
 import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnResultProblemType;
 
@@ -368,6 +369,70 @@ public class SentInvokeTableTest extends SccpHarness {
         dialog.resetTimer(1);
         dialog.release();
         assertEquals(0, provider.getCurrentDialogsCount());
+    }
+
+    // a ReturnError with a wrong id answers the dialog's only invoke ever sent; ReturnResultLast stays strict
+    @Test
+    public void returnErrorWithWrongIdMatchesTheOnlyInvoke() throws Exception {
+        DialogImpl dialog = newDialog();
+        InvokeImpl inv = invoke(provider, -22);
+        dialog.sendComponent(inv);
+        dialog.send(provider.getDialogPrimitiveFactory().createBegin(dialog));
+
+        List<Component> out = dialog.processOperationsState(Collections.<Component> singletonList(returnResultLast(1)));
+        assertEquals(ComponentType.Reject, out.get(0).getType());
+        assertEquals(OperationState.Sent, inv.getState());
+
+        out = dialog.processOperationsState(Collections.<Component> singletonList(returnError(1)));
+        assertEquals(1, out.size());
+        assertEquals(ComponentType.ReturnError, out.get(0).getType());
+        assertEquals(Integer.valueOf(-22), out.get(0).getInvokeId());
+        assertEquals(OperationState.Idle, inv.getState());
+        assertGone(dialog, -22);
+    }
+
+    // a second invoke sent: a late error may answer the first, ended one, so a wrong id is rejected
+    @Test
+    public void returnErrorWithWrongIdRejectedAfterTwoInvokes() throws Exception {
+        DialogImpl dialog = newDialog();
+        InvokeImpl first = invoke(provider, 5);
+        InvokeImpl second = invoke(provider, 6);
+        dialog.sendComponent(first);
+        dialog.sendComponent(second);
+        dialog.send(provider.getDialogPrimitiveFactory().createBegin(dialog));
+        dialog.operationEnded(first); // as a timeout does
+
+        List<Component> out = dialog.processOperationsState(Collections.<Component> singletonList(returnError(1)));
+        assertEquals(ComponentType.Reject, out.get(0).getType());
+        assertEquals(OperationState.Sent, second.getState());
+    }
+
+    // only a lone error answering a class 1/2 invoke is matched
+    @Test
+    public void returnErrorWithWrongIdNotMatchedWhenNotLoneOrNotExpected() throws Exception {
+        DialogImpl dialog = newDialog();
+        InvokeImpl inv = invoke(provider, -22);
+        dialog.sendComponent(inv);
+        dialog.send(provider.getDialogPrimitiveFactory().createBegin(dialog));
+
+        List<Component> two = new ArrayList<>();
+        two.add(returnError(1));
+        two.add(returnResultLast(-22));
+        List<Component> out = dialog.processOperationsState(two);
+        assertEquals(ComponentType.Reject, out.get(0).getType());
+        assertEquals(ComponentType.ReturnResultLast, out.get(1).getType());
+
+        dialog = newDialog();
+        ComponentPrimitiveFactory cpFactory = provider.getComponentPrimitiveFactory();
+        InvokeImpl class4 = (InvokeImpl) cpFactory.createTCInvokeRequest(InvokeClass.Class4);
+        class4.setInvokeId(-22);
+        class4.setOperationCode(inv.getOperationCode());
+        dialog.sendComponent(class4);
+        dialog.send(provider.getDialogPrimitiveFactory().createBegin(dialog));
+
+        out = dialog.processOperationsState(Collections.<Component> singletonList(returnError(1)));
+        assertEquals(ReturnErrorProblemType.UnrecognizedInvokeID,
+                ((Reject) out.get(0)).getProblem().getReturnErrorProblemType());
     }
 
     private DialogImpl newDialog() throws TCAPException {

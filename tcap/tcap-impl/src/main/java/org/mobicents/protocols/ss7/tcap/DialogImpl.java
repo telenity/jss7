@@ -145,6 +145,8 @@ public class DialogImpl implements Dialog {
     // only originating side keeps FSM, see: Q.771 - 3.1.5
     // a list searched by invoke id, not a 256 slot table per dialog: most traffic carries one or two components
     private final List<InvokeImpl> operationsSent = new ArrayList<>();
+    // invokes ever sent in this dialog, ended ones included
+    private int invokesSent;
     private Set<Integer> incomingInvokeList = new HashSet<>();
     private final ScheduledExecutorService executor;
 
@@ -920,6 +922,7 @@ public class DialogImpl implements Dialog {
     private void putOperationSent(InvokeImpl invoke) {
         removeOperationSent(invoke.getInvokeId());
         this.operationsSent.add(invoke);
+        this.invokesSent++;
     }
 
     private void removeOperationSent(Integer invokeId) {
@@ -1590,6 +1593,17 @@ public class DialogImpl implements Dialog {
                     break;
 
                 case ReturnError:
+                    if (invoke == null && components.size() == 1 && this.invokesSent == 1
+                            && this.operationsSent.size() == 1 && this.operationsSent.get(0).isErrorReported()) {
+                        // Some peers put a fixed invoke id (0 or 1) into a ReturnError. With one invoke ever sent in
+                        // the dialog, still pending and expecting errors, a lone error can only answer it: deliver it
+                        // with that invoke's id instead of rejecting it as unknown (Q.774 would reject). ReturnResult
+                        // is kept strict.
+                        invoke = this.operationsSent.get(0);
+                        logger.warn(String.format("Rx : %s with an unknown invokeId, matched to the only sent Invoke %d",
+                                ci, invoke.getInvokeId()));
+                        ci.setInvokeId(invoke.getInvokeId());
+                    }
                     if (invoke == null) {
                         logger.error(String.format("Rx : %s but there is no corresponding Invoke", ci));
 
