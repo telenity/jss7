@@ -24,6 +24,7 @@ package org.mobicents.protocols.ss7.sccp.impl.message;
 
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.util.Arrays;
 
 import org.junit.*;
@@ -112,6 +113,36 @@ public class SccpDataMessageTest {
 
     public byte[] getDataXudt3() {
         return new byte[]{17, (byte) 129, 15, 4, 6, 10, 0, 2, 66, 8, 4, 67, 1, 0, 6, 5, 11, 12, 13, 14, 15};
+    }
+
+    /** Q.714 1.1.4.2: an unrecognized optional parameter (code 0x77 here) is not acted upon; the rest of the XUDT still decodes. */
+    @Test
+    public void unknownOptionalParameterIsSkipped() throws Exception {
+        byte[] b = new byte[]{17, (byte) 129, 15, 4, 6, 10, 15, 2, 66, 8, 4, 67, 1, 0, 6, 5, 11, 12, 13, 14, 15, 0x77, 2, (byte) 0xAA, (byte) 0xBB, 18, 1, 7, 0};
+        ByteArrayInputStream buf = new ByteArrayInputStream(b);
+        int type = buf.read();
+        SccpDataMessage decoded = (SccpDataMessage) messageFactory.createMessage(type, 1, 2, 0, buf);
+
+        assertEquals(7, decoded.getImportance().getValue());
+        assertTrue(Arrays.equals(decoded.getData(), getDataXudt1Src()));
+    }
+
+    /** Optional part ends without EOP: an error, not an endless read past the end. */
+    @Test(timeout = 2000, expected = IOException.class)
+    public void optionalPartWithoutEndOfOptionalParametersIsRejected() throws Exception {
+        decode(new byte[]{17, (byte) 129, 15, 4, 6, 10, 15, 2, 66, 8, 4, 67, 1, 0, 6, 5, 11, 12, 13, 14, 15, 0x77, 2, (byte) 0xAA, (byte) 0xBB});
+    }
+
+    /** Optional parameter shorter than its length octet says. */
+    @Test(timeout = 2000, expected = IOException.class)
+    public void truncatedOptionalParameterIsRejected() throws Exception {
+        decode(new byte[]{17, (byte) 129, 15, 4, 6, 10, 15, 2, 66, 8, 4, 67, 1, 0, 6, 5, 11, 12, 13, 14, 15, 0x77, 5, (byte) 0xAA});
+    }
+
+    private void decode(byte[] b) throws Exception {
+        ByteArrayInputStream buf = new ByteArrayInputStream(b);
+        int type = buf.read();
+        messageFactory.createMessage(type, 1, 2, 0, buf);
     }
 
     public static byte[] getDataXudt1Src() {

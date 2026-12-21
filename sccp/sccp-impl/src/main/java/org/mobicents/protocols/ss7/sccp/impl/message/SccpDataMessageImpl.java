@@ -83,6 +83,15 @@ public class SccpDataMessageImpl extends SccpDataNoticeTemplateMessageImpl imple
         this.protocolClass = protocolClass;
     }
 
+    @Override
+    public void setReceivedNextSegment(SccpSegmentableMessageImpl nextSegment) {
+        super.setReceivedNextSegment(nextSegment);
+        // Q.714 4.1.1.2.2: segments travel as class 1; the reassembled message takes the class from the Segmentation parameter
+        if (this.isFullyRecieved && this.protocolClass != null)
+            this.protocolClass = new ProtocolClassImpl(this.segmentation.isClass1Selected() ? 1 : 0,
+                    this.protocolClass.getReturnMessageOnError());
+    }
+
     public boolean getReturnMessageOnError() {
         if (this.protocolClass != null)
             return this.protocolClass.getReturnMessageOnError();

@@ -184,14 +184,7 @@ public abstract class SccpDataNoticeTemplateMessageImpl extends SccpSegmentableM
                     throw new IOException(NOT_ENOUGH_DATA_ERROR);
                 }
 
-                int paramCode = 0;
-                // EOP
-                while ((paramCode = in.read() & 0xFF) != 0) {
-                    len = in.read() & 0xff;
-                    buffer = new byte[len];
-                    in.read(buffer);
-                    this.decodeOptional(paramCode, buffer);
-                }
+                this.decodeOptionalPart(in);
             }
             break;
 
@@ -247,16 +240,23 @@ public abstract class SccpDataNoticeTemplateMessageImpl extends SccpSegmentableM
                     throw new IOException(NOT_ENOUGH_DATA_ERROR);
                 }
 
-                int paramCode = 0;
-                // EOP
-                while ((paramCode = in.read() & 0xFF) != 0) {
-                    len = in.read() & 0xff;
-                    buffer = new byte[len];
-                    in.read(buffer);
-                    this.decodeOptional(paramCode, buffer);
-                }
+                this.decodeOptionalPart(in);
             }
             break;
+        }
+    }
+
+    /** Optional parameters up to EOP (0); a missing EOP or a parameter cut short is an error. */
+    private void decodeOptionalPart(InputStream in) throws IOException {
+        int paramCode;
+        while ((paramCode = in.read()) != 0) {
+            int len = in.read();
+            if (paramCode < 0 || len < 0)
+                throw new IOException(NOT_ENOUGH_DATA_ERROR);
+            byte[] buffer = new byte[len];
+            if (len > 0 && in.read(buffer) != len)
+                throw new IOException(NOT_ENOUGH_DATA_ERROR);
+            this.decodeOptional(paramCode, buffer);
         }
     }
 
@@ -273,7 +273,8 @@ public abstract class SccpDataNoticeTemplateMessageImpl extends SccpSegmentableM
                 break;
 
             default:
-                throw new IOException("Unknown optional parameter code: " + code);
+                // Q.714 1.1.4.2: an unrecognized parameter is not acted upon
+                break;
         }
     }
 
@@ -450,6 +451,12 @@ public abstract class SccpDataNoticeTemplateMessageImpl extends SccpSegmentableM
                     importanceBuf = importance.encode();
                 }
 
+                byte[] secondParam = this.getSecondParamaterData();
+                if (!isServiceMessage) {
+                    // Q.714 4.1.1.1.2: every segment is class 1; the requested class goes in the Segmentation parameter
+                    secondParam = new byte[]{(byte) ((secondParam[0] & 0xF0) | 1)};
+                }
+
                 ArrayList<byte[]> res = new ArrayList<>(segmCount);
                 for (int num = 0; num < segmCount; num++) {
                     int fst = num * segmLen;
@@ -462,7 +469,7 @@ public abstract class SccpDataNoticeTemplateMessageImpl extends SccpSegmentableM
 
                     out.write(this.type);
 
-                    out.write(this.getSecondParamaterData());
+                    out.write(secondParam);
                     out.write(this.hopCounter.getValue());
 
                     // we have 4 pointers, cdp,cnp,data and optionalm, cdp starts after 4 octets than

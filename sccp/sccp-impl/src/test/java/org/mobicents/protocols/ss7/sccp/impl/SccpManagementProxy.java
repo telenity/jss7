@@ -45,6 +45,7 @@ public class SccpManagementProxy extends SccpManagement {
     //separate lists, thats better
     private List<SccpMgmtMessage> mgmtMessages = new CopyOnWriteArrayList<>();
     private List<Mtp3PrimitiveMessage> mtp3Messages = new CopyOnWriteArrayList<>();
+    private List<Integer> mgmtCallingPcs = new CopyOnWriteArrayList<>();
     private boolean encounteredError = false;
 
     /**
@@ -68,6 +69,11 @@ public class SccpManagementProxy extends SccpManagement {
 
     public List<SccpMgmtMessage> getMgmtMessages() {
         return mgmtMessages;
+    }
+
+    /** Calling address PC of each message in {@link #getMgmtMessages()}, same order. */
+    public List<Integer> getMgmtCallingPcs() {
+        return mgmtCallingPcs;
     }
 
     public List<Mtp3PrimitiveMessage> getMtp3Messages() {
@@ -95,6 +101,7 @@ public class SccpManagementProxy extends SccpManagement {
         int subsystemMultiplicity = data[3];
         SccpMgmtMessage mgmtMessage = new SccpMgmtMessage(seq++, messgType, affectedSsn, affectedPc, subsystemMultiplicity);
         mgmtMessages.add(mgmtMessage);
+        mgmtCallingPcs.add(message.getCallingPartyAddress().getSignalingPointCode());
 
         super.onManagementMessage(message);
     }

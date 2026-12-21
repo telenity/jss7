@@ -232,7 +232,8 @@ public class SccpManagement {
         }
 
         SccpAddress calledAdd = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, dpc, null, 1);
-        SccpAddress callingAdd = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, affectedPc, null, 1);
+        // we are the calling party, also for SST/SOG where the affected PC is the destination
+        SccpAddress callingAdd = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, sap.getOpc(), null, 1);
 
         byte[] data = new byte[5];
         data[0] = (byte) messageTypeCode;
@@ -392,9 +393,8 @@ public class SccpManagement {
             if (remoteSsn.getRemoteSpc() == affectedPc) {
 
                 if (remoteSsn.getMarkProhibitedWhenSpcResuming()) {
-                    if (!remoteSsn.isRemoteSsnProhibited()) {
-                        this.startSst(affectedPc, remoteSsn.getRemoteSsn());
-                    }
+                    // Q.714 5.2.3: an SSN kept prohibited on resume gets the subsystem status test
+                    this.startSst(affectedPc, remoteSsn.getRemoteSsn());
                     this.setRemoteSsnState(remoteSsn, false);
                 } else {
                     this.setRemoteSsnState(remoteSsn, true);

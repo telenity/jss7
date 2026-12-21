@@ -29,6 +29,7 @@ import static org.junit.Assert.*;
 import org.mobicents.protocols.ss7.indicator.RoutingIndicator;
 import org.mobicents.protocols.ss7.mtp.Mtp3StatusCause;
 import org.mobicents.protocols.ss7.sccp.impl.SccpHarness;
+import org.mobicents.protocols.ss7.sccp.impl.SccpManagementProxy;
 import org.mobicents.protocols.ss7.sccp.impl.SccpStackImplProxy;
 import org.mobicents.protocols.ss7.sccp.impl.User;
 import org.mobicents.protocols.ss7.sccp.impl.mgmt.Mtp3CongestionType;
@@ -168,6 +169,36 @@ public class MtpPrimitivesTest extends SccpHarness {
         assertTrue("U2 received Management message, it should not!", stack.getManagementProxy().getMgmtMessages().size() == 0);
         assertTrue("U2 did not receive message, it should! ", u2.getMessages().size() == 1);
         assertTrue("U2 received bad message", u2.check());
+    }
+
+    /**
+     * Q.714 5.2.3: a remote SSN kept prohibited on RESUME (markProhibitedWhenSpcResuming) gets the subsystem status
+     * test. The SST names us, not the tested node, as calling party (Q.713 5.1).
+     */
+    @Test
+    public void testResumeStartsSstForSsnMarkedProhibited() throws Exception {
+        ((SccpStackImplProxy) sccpStack1).setSstTimerDurationMinForTest(TEST_SST_TIMER_DURATION);
+        resource1.modifyRemoteSsn(1, getStack2PC(), getSSN(), 0, true);
+        a1 = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack1PC(), null, 8);
+        a2 = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack2PC(), null, 8);
+        new User(sccpStack1.getSccpProvider(), a1, a2, getSSN()).register();
+        new User(sccpStack2.getSccpProvider(), a2, a1, getSSN()).register();
+
+        this.mtp3UserPart1.sendPauseMessageToLocalUser(getStack2PC());
+        Thread.sleep(500);
+        this.mtp3UserPart1.sendResumeMessageToLocalUser(getStack2PC());
+        Thread.sleep(WAIT_FOR_SST);
+
+        SccpManagementProxy peer = ((SccpStackImplProxy) sccpStack2).getManagementProxy();
+        int sst = -1;
+        for (int i = 0; i < peer.getMgmtMessages().size(); i++) {
+            SccpMgmtMessage m = peer.getMgmtMessages().get(i);
+            if (m.getType() == SccpMgmtMessageType.SST && m.getAffectedSsn() == getSSN())
+                sst = i;
+        }
+        assertTrue("no SST for the SSN marked prohibited", sst >= 0);
+        assertEquals("SST calling PC", getStack1PC(), (int) peer.getMgmtCallingPcs().get(sst));
+        assertFalse("the SSA should have allowed the SSN again", resource1.getRemoteSsn(1).isRemoteSsnProhibited());
     }
 
     /** Q.714 5.2.2 is about an unavailable SCCP: user part unavailable for ISUP (5) must not mark the remote SCCP. */

@@ -161,6 +161,39 @@ public class MessageSegmentationTest {
     }
 
     @Test
+    public void class0SegmentsAreSentAsClass1() throws Exception {
+        // Q.714 4.1.1.1.2: each segment carries protocol class 1; the requested class 0 goes in the Segmentation parameter
+        SccpAddress calledAdd = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, 0, null, 8);
+        SccpAddress callingAdd = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, 2, null, 8);
+        SccpDataMessageImpl msg = (SccpDataMessageImpl) messageFactory.createDataMessageClass0(calledAdd, callingAdd, getDataA(), 8, true, null, null);
+
+        EncodingResultData res = msg.encode(this.stack, LongMessageRuleType.XudtEnabled, 272, logger);
+        assertEquals(EncodingResult.Success, res.getEncodingResult());
+        assertEquals(3, res.getSegementedData().size());
+        SccpDataMessageImpl first = null;
+        for (byte[] segment : res.getSegementedData()) {
+            assertEquals(SccpMessage.MESSAGE_TYPE_XUDT, segment[0]);
+            assertEquals((byte) 0x81, segment[1]); // return on error kept, class 1
+
+            SccpDataMessageImpl decoded = (SccpDataMessageImpl) messageFactory.createMessage(segment[0] & 0xFF, 1, 2, 0,
+                    new ByteArrayInputStream(segment, 1, segment.length - 1));
+            assertFalse(decoded.getSegmentation().isClass1Selected());
+            if (first == null) {
+                first = decoded;
+                first.setReceivedFirstSegment();
+            } else {
+                first.setReceivedNextSegment(decoded);
+            }
+        }
+
+        // Q.714 4.1.1.2.2: the reassembled message is class 0 again
+        assertTrue(first.getIsFullyRecieved());
+        assertTrue(Arrays.equals(getDataA(), first.getData()));
+        assertEquals(0, first.getProtocolClass().getProtocolClass());
+        assertTrue(first.getProtocolClass().getReturnMessageOnError());
+    }
+
+    @Test
     public void testEncode() throws Exception {
 
         // -- message length exceeds the max possible length

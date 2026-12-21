@@ -166,6 +166,10 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
         return sccpProvider;
     }
 
+    public SccpManagement getSccpManagement() {
+        return sccpManagement;
+    }
+
     public Map<Integer, Mtp3UserPart> getMtp3UserParts() {
         return mtp3UserParts;
     }
