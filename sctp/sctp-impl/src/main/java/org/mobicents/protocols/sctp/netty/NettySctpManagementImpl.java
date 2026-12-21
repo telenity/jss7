@@ -21,6 +21,7 @@
  */
 package org.mobicents.protocols.sctp.netty;
 
+import com.sun.nio.sctp.SctpStandardSocketOptions;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.util.concurrent.DefaultThreadFactory;
@@ -81,6 +82,11 @@ public class NettySctpManagementImpl implements Management {
 
     protected String persistDir = null;
     private int connectDelay = 5000;
+
+    // INIT stream counts for associations and servers started after they are set; 0 keeps the kernel default.
+    // Streams are not negotiated: each side uses min(own outbound, peer's inbound) (RFC 9260 5.1.1).
+    private volatile int initMaxOutStreams = 0;
+    private volatile int initMaxInStreams = 0;
 
     private ServerListener serverListener = null;
 
@@ -806,6 +812,34 @@ public class NettySctpManagementImpl implements Management {
         this.connectDelay = connectDelay;
 
         this.store();
+    }
+
+    public int getInitMaxOutStreams() {
+        return initMaxOutStreams;
+    }
+
+    public void setInitMaxOutStreams(int initMaxOutStreams) {
+        this.initMaxOutStreams = checkStreams(initMaxOutStreams);
+    }
+
+    public int getInitMaxInStreams() {
+        return initMaxInStreams;
+    }
+
+    public void setInitMaxInStreams(int initMaxInStreams) {
+        this.initMaxInStreams = checkStreams(initMaxInStreams);
+    }
+
+    private static int checkStreams(int streams) {
+        if (streams < 0 || streams > 65535)
+            throw new IllegalArgumentException("SCTP stream count must be 0 (kernel default) to 65535: " + streams);
+        return streams;
+    }
+
+    /** Null when both stream counts are 0: the kernel defaults are kept. */
+    protected SctpStandardSocketOptions.InitMaxStreams initMaxStreams() {
+        int in = initMaxInStreams, out = initMaxOutStreams;
+        return in == 0 && out == 0 ? null : SctpStandardSocketOptions.InitMaxStreams.create(in, out);
     }
 
     @Override

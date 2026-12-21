@@ -22,10 +22,12 @@
 
 package org.mobicents.protocols.sctp.netty;
 
+import com.sun.nio.sctp.SctpStandardSocketOptions;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.ServerChannel;
+import io.netty.channel.sctp.SctpChannelOption;
 import io.netty.channel.sctp.SctpServerChannel;
 import io.netty.channel.sctp.nio.NioSctpServerChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
@@ -233,6 +235,11 @@ public class NettyServerImpl implements Server {
         if (this.ipChannelType == IpChannelType.SCTP) {
             b.channel(NioSctpServerChannel.class);
             b.option(ChannelOption.SO_BACKLOG, 100);
+            // The listening socket answers INIT, so the stream counts go on it, not on the accepted channel.
+            SctpStandardSocketOptions.InitMaxStreams streams = this.management.initMaxStreams();
+            if (streams != null)
+                b.option(SctpChannelOption.SCTP_INIT_MAXSTREAMS, streams);
+            b.childOption(SctpChannelOption.SCTP_NODELAY, true);
             b.childHandler(new NettySctpServerChannelInitializer(this, this.management));
         } else {
             b.channel(NioServerSocketChannel.class);

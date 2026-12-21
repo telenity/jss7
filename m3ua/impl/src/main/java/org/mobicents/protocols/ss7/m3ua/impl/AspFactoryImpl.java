@@ -479,20 +479,19 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
             }
 
             switch (message.getMessageClass()) {
-                case MessageClass.ASP_STATE_MAINTENANCE:
-                case MessageClass.MANAGEMENT:
-                case MessageClass.ROUTING_KEY_MANAGEMENT:
-                    payloadData = new org.mobicents.protocols.api.PayloadData(byteBuf.readableBytes(), byteBuf, true, true,
-                            SCTP_PAYLOAD_PROT_ID_M3UA, 0);
-                    break;
                 case MessageClass.TRANSFER_MESSAGES:
                     PayloadData payload = (PayloadData) message;
                     int seqControl = payload.getData().getSLS();
                     payloadData = new org.mobicents.protocols.api.PayloadData(byteBuf.readableBytes(), byteBuf, true,
                             false, SCTP_PAYLOAD_PROT_ID_M3UA, this.slsTable[seqControl]);
                     break;
-                default:
+                case MessageClass.SIGNALING_NETWORK_MANAGEMENT:
                     payloadData = new org.mobicents.protocols.api.PayloadData(byteBuf.readableBytes(), byteBuf, true, true,
+                            SCTP_PAYLOAD_PROT_ID_M3UA, 0);
+                    break;
+                default:
+                    // ASPSM, ASPTM, MGMT, RKM: RFC 4666 4.4: non-Transfer, non-SSNM messages SHOULD use sequenced delivery
+                    payloadData = new org.mobicents.protocols.api.PayloadData(byteBuf.readableBytes(), byteBuf, true, false,
                             SCTP_PAYLOAD_PROT_ID_M3UA, 0);
                     break;
             }
@@ -719,13 +718,13 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
     @Override
     public void onCommunicationUp(Association association, int maxInboundStreams, int maxOutboundStreams) {
         this.maxOutboundStreams = maxOutboundStreams;
-        // Recreate SLS table. Minimum of two is correct?
-        this.createSLSTable(Math.min(maxInboundStreams, maxOutboundStreams) - 1);
+        // We send on outbound streams only; the peer's outbound count (our inbound) limits nothing here (RFC 9260 5.1.1).
+        this.createSLSTable(maxOutboundStreams - 1);
         this.handleCommUp();
     }
 
-    protected void createSLSTable(int minimumBoundStream) {
-        if (minimumBoundStream == 0) { // special case - only 1 stream
+    protected void createSLSTable(int dataStreamCount) {
+        if (dataStreamCount == 0) { // only stream 0 exists (also TCP)
             for (int i = 0; i < this.maxSequenceNumber; i++) {
                 slsTable[i] = 0;
             }
@@ -733,7 +732,7 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
             // SCTP Stream 0 is for management messages, we start from 1
             int stream = 1;
             for (int i = 0; i < this.maxSequenceNumber; i++) {
-                if (stream > minimumBoundStream) {
+                if (stream > dataStreamCount) {
                     stream = 1;
                 }
                 slsTable[i] = stream++;

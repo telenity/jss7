@@ -22,8 +22,12 @@
 
 package org.mobicents.protocols.ss7.m3ua.impl;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import org.junit.Test;
 import org.mobicents.protocols.api.Association;
@@ -34,12 +38,16 @@ import org.mobicents.protocols.api.PayloadData;
 import org.mobicents.protocols.ss7.m3ua.ExchangeType;
 import org.mobicents.protocols.ss7.m3ua.Functionality;
 import org.mobicents.protocols.ss7.m3ua.impl.message.MessageFactoryImpl;
+import org.mobicents.protocols.ss7.m3ua.impl.parameter.ParameterFactoryImpl;
 import org.mobicents.protocols.ss7.m3ua.message.M3UAMessage;
 import org.mobicents.protocols.ss7.m3ua.message.MessageClass;
 import org.mobicents.protocols.ss7.m3ua.message.MessageType;
+import org.mobicents.protocols.ss7.m3ua.message.asptm.ASPActiveAck;
+import org.mobicents.protocols.ss7.m3ua.parameter.ErrorCode;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
+import io.netty.buffer.Unpooled;
 import io.netty.buffer.UnpooledByteBufAllocator;
 import io.netty.util.ReferenceCountUtil;
 
@@ -157,6 +165,62 @@ public class AspFactoryImplTest {
         assertEquals(java.util.Arrays.asList(1L, 2L), sentRcs);
     }
 
+    /**
+     * RFC 4666 4.4: ASPSM, ASPTM, MGMT and RKM messages SHOULD use sequenced delivery (an ASP Up Ack must not be
+     * overtaken by an ERR, an ASP Active Ack not by a NTFY); SSNM (DUNA, DAUD...) may stay unordered. All on stream 0.
+     */
+    @Test
+    public void write_nonTransferMessagesGoOrderedOnStreamZeroExceptSsnm() {
+        int[][] ordered = { { MessageClass.ASP_STATE_MAINTENANCE, MessageType.ASP_UP },
+                { MessageClass.ASP_STATE_MAINTENANCE, MessageType.ASP_UP_ACK },
+                { MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE },
+                { MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE_ACK },
+                { MessageClass.MANAGEMENT, MessageType.ERROR },
+                { MessageClass.ROUTING_KEY_MANAGEMENT, MessageType.REG_REQUEST } };
+        for (int[] m : ordered)
+            assertSentOnStreamZero(m[0], m[1], false);
+        assertSentOnStreamZero(MessageClass.SIGNALING_NETWORK_MANAGEMENT, MessageType.DESTINATION_STATE_AUDIT, true);
+    }
+
+    private static void assertSentOnStreamZero(int messageClass, int messageType, boolean unordered) {
+        TestAssociation association = new TestAssociation(false);
+        M3UAMessage message = new MessageFactoryImpl().createMessage(messageClass, messageType);
+        if (message instanceof org.mobicents.protocols.ss7.m3ua.message.mgmt.Error)    // mandatory parameter
+            ((org.mobicents.protocols.ss7.m3ua.message.mgmt.Error) message).setErrorCode(
+                    new ParameterFactoryImpl().createErrorCode(ErrorCode.Invalid_Routing_Context));
+        newFactory(association).write(message);
+        String what = "class " + messageClass + " type " + messageType;
+        assertEquals(what, unordered, association.payloadData.isUnordered());
+        assertEquals(what, 0, association.payloadData.getStreamNumber());
+        ReferenceCountUtil.release(association.byteBuf);
+    }
+
+    /** ASP Active Ack naming an RC we have no ASP for: ERR Invalid Routing Context back, no NullPointerException. */
+    @Test
+    public void aspActiveAckWithUnknownRcSendsInvalidRoutingContextError() {
+        final List<M3UAMessage> sent = new ArrayList<>();
+        AspFactoryImpl factory = new AspFactoryImpl() {
+            @Override
+            protected void write(M3UAMessage message) {
+                sent.add(message);
+            }
+        };
+        factory.association = new TestAssociation(false);
+        factory.setFunctionality(Functionality.AS);
+        factory.setM3UAManagement(new M3UAManagementImpl("AspFactoryImplTest"));
+        factory.started = true;
+        ASPActiveAck ack = (ASPActiveAck) new MessageFactoryImpl().createMessage(MessageClass.ASP_TRAFFIC_MAINTENANCE,
+                MessageType.ASP_ACTIVE_ACK);
+        ack.setRoutingContext(new ParameterFactoryImpl().createRoutingContext(new long[] { 999 }));
+
+        factory.read(ack);
+
+        assertEquals(1, sent.size());
+        org.mobicents.protocols.ss7.m3ua.message.mgmt.Error error = (org.mobicents.protocols.ss7.m3ua.message.mgmt.Error) sent.get(0);
+        assertEquals(ErrorCode.Invalid_Routing_Context, error.getErrorCode().getCode());
+        assertArrayEquals(new long[] { 999 }, error.getRoutingContext().getRoutingContexts());
+    }
+
     private static AspFactoryImpl newFactory(TestAssociation association) {
         AspFactoryImpl factory = new AspFactoryImpl();
         factory.association = association;
@@ -171,6 +235,7 @@ public class AspFactoryImplTest {
     private static final class TestAssociation implements Association {
         private final boolean failSend;
         private ByteBuf byteBuf;
+        private PayloadData payloadData;
 
         private TestAssociation(boolean failSend) {
             this.failSend = failSend;
@@ -179,6 +244,7 @@ public class AspFactoryImplTest {
         @Override
         public void send(PayloadData payloadData) throws Exception {
             this.byteBuf = payloadData.getByteBuf();
+            this.payloadData = payloadData;
             if (failSend) {
                 throw new Exception("send failed");
             }

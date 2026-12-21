@@ -183,15 +183,7 @@ public class AspTrafficMaintenanceHandler extends MessageHandler {
                     AspImpl aspImpl = this.aspFactoryImpl.getAsp(rcs[count]);
 
                     if (aspImpl == null) {
-                        // this is error. Send back error
-                        RoutingContext rcObj = this.aspFactoryImpl.parameterFactory
-                                .createRoutingContext(new long[]{rcs[count]});
-                        ErrorCode errorCodeObj = this.aspFactoryImpl.parameterFactory
-                                .createErrorCode(ErrorCode.Invalid_Routing_Context);
-                        sendError(rcObj, errorCodeObj);
-                        logger.error(String
-                                .format("Rx : ASPACTIVE=%s with RC=%d for Aspfactory=%s. But no ASP configured for this RC. Sending back Error",
-                                        aspActive, rcs[count], this.aspFactoryImpl.getName()));
+                        sendInvalidRoutingContext("ASPACTIVE", aspActive, rcs[count]);
                         continue;
                     }
                     handleAspActive(aspImpl, aspActive);
@@ -282,6 +274,11 @@ public class AspTrafficMaintenanceHandler extends MessageHandler {
                 long[] rcs = rc.getRoutingContexts();
                 for (int count = 0; count < rcs.length; count++) {
                     AspImpl aspImpl = this.aspFactoryImpl.getAsp(rcs[count]);
+
+                    if (aspImpl == null) {
+                        sendInvalidRoutingContext("ASPACTIVE_ACK", aspActiveAck, rcs[count]);
+                        continue;
+                    }
                     handleAspActiveAck(aspImpl, aspActiveAck, trMode);
                 }// for
             }
@@ -322,15 +319,7 @@ public class AspTrafficMaintenanceHandler extends MessageHandler {
                     AspImpl aspImpl = this.aspFactoryImpl.getAsp(rcs[count]);
 
                     if (aspImpl == null) {
-                        // this is error. Send back error
-                        RoutingContext rcObj = this.aspFactoryImpl.parameterFactory
-                                .createRoutingContext(new long[]{rcs[count]});
-                        ErrorCode errorCodeObj = this.aspFactoryImpl.parameterFactory
-                                .createErrorCode(ErrorCode.Invalid_Routing_Context);
-                        sendError(rcObj, errorCodeObj);
-                        logger.error(String
-                                .format("Rx : ASPINACTIVE=%s with RC=%d for Aspfactory=%s. But no ASP configured for this RC. Sending back Error",
-                                        aspInactive, rcs[count], this.aspFactoryImpl.getName()));
+                        sendInvalidRoutingContext("ASPINACTIVE", aspInactive, rcs[count]);
                         continue;
                     }
                     handleAspInactive(aspImpl, aspInactive);
@@ -378,15 +367,7 @@ public class AspTrafficMaintenanceHandler extends MessageHandler {
                     AspImpl aspImpl = this.aspFactoryImpl.getAsp(rcs[count]);
 
                     if (aspImpl == null) {
-                        // this is error. Send back error
-                        RoutingContext rcObj = this.aspFactoryImpl.parameterFactory
-                                .createRoutingContext(new long[]{rcs[count]});
-                        ErrorCode errorCodeObj = this.aspFactoryImpl.parameterFactory
-                                .createErrorCode(ErrorCode.Invalid_Routing_Context);
-                        sendError(rcObj, errorCodeObj);
-                        logger.error(String
-                                .format("Rx : ASPINACTIVE_ACK=%s with RC=%d for Aspfactory=%s. But no ASP configured for this RC. Sending back Error",
-                                        aspInactiveAck, rcs[count], this.aspFactoryImpl.getName()));
+                        sendInvalidRoutingContext("ASPINACTIVE_ACK", aspInactiveAck, rcs[count]);
                         continue;
                     }
 
@@ -452,4 +433,10 @@ public class AspTrafficMaintenanceHandler extends MessageHandler {
         }
     }
 
+    private void sendInvalidRoutingContext(String name, Object message, long rc) {
+        sendError(this.aspFactoryImpl.parameterFactory.createRoutingContext(new long[]{rc}),
+                this.aspFactoryImpl.parameterFactory.createErrorCode(ErrorCode.Invalid_Routing_Context));
+        logger.error(String.format("Rx : %s=%s with RC=%d for Aspfactory=%s. But no ASP configured for this RC. Sending back Error",
+                name, message, rc, this.aspFactoryImpl.getName()));
+    }
 }

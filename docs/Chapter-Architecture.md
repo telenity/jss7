@@ -124,6 +124,8 @@ If `setPersistDir` is not called, each component reads its own system property f
 
 ## Performance and tuning
 
+### Socket buffers
+
 jSS7 sets no `SO_RCVBUF` / `SO_SNDBUF` on SCTP associations, so the kernel defaults apply. At high TPS these buffers, not CPU, are the first limit.
 
 | Setting | Recommendation |
@@ -142,6 +144,67 @@ nstat -az | grep -E 'SctpInDataChunkDiscards|SctpT3RtxExpireds'
 ```
 
 A rising `SctpInDataChunkDiscards` under load is a signal to investigate. The counter also counts other discards (duplicate TSNs, invalid streams), so on its own it does not prove the receive buffer is too small.
+
+### SCTP streams
+
+SCTP delivers in order within a stream only, so a lost packet holds back the later messages of its own stream and no other. M3UA sends DATA on streams 1..n-1 (stream 0 carries management, RFC 4666) and maps each SLS to one stream. More streams in use means a loss stalls a smaller share of the traffic.
+
+Stream counts are not negotiated. Each side offers its outbound count (OS) and its inbound limit (MIS) in INIT / INIT-ACK, and each direction uses min(sender OS, receiver MIS) (RFC 9260 5.1.1). jSS7 builds its SLS table from the outbound count of the association, min(own OS, peer MIS); the inbound count plays no part.
+
+| Setting | Default | Recommendation |
+|---------|---------|----------------|
+| `NettySctpManagementImpl.setInitMaxOutStreams` | `0`: kernel default, 10 on Linux (9 data streams) | `17`: one stream for each ITU SLS 0..15. STPs seen in deployment captures answer INIT with OS=17 and accept at most 17 inbound streams, so a larger value buys nothing there. |
+| `NettySctpManagementImpl.setInitMaxInStreams` | `0`: kernel default, accepts any peer OS | Keep `0`. |
+
+Set both before `start()`. The values apply to associations and servers started afterwards and are not persisted.
+
+```java
+NettySctpManagementImpl sctp = new NettySctpManagementImpl("sctp");
+sctp.setInitMaxOutStreams(17);
+sctp.setPersistDir(persistDir);
+sctp.start();
+```
+
+The SLS range limits what the stream count can do. SCCP class 0 traffic has SLS 0..15 (SCCP's `slsFilter`); class 1 uses TCAP's `maxSeqControl` (ITU: 15). Load sharing then splits the SLS values over the associations. With two SGPs each association sees 8 values, which fit in the kernel default. With one association, or with a split that leaves SLS values 9 apart on the same association (SLS 0 and 9 both map to stream 1 when there are 9 data streams), the default puts two SLS values on one stream.
+
+### SCTP timers
+
+Linux starts every association with timer values meant for the open Internet: a retransmission timeout (RTO) of at least 1 s that backs off up to 60 s, and a heartbeat every 30 s. A lost packet that fast retransmit does not recover then waits at least 1 s, and every message behind it on the same stream waits with it; a failed peer can take minutes to be declared down. Signalling networks are engineered LANs or metro links with round trips of a few milliseconds, so much shorter timers are safe there (RFC 4166).
+
+jSS7 recommends:
+
+| sysctl | Linux default | jSS7 recommendation | Why |
+|--------|---------------|---------------------|-----|
+| `net.sctp.rto_min` | 1000 ms | 300 ms | Above a peer's delayed SACK (200 ms on a default Linux peer) plus the round trip, so late acknowledgements do not cause retransmissions. |
+| `net.sctp.rto_initial` | 3000 ms | 500 ms | Used before the first round trip is measured, for INIT and the first DATA. |
+| `net.sctp.rto_max` | 60000 ms | 1000 ms | Caps the back-off, so a burst of losses stalls a stream for at most 1 s at a time. |
+| `net.sctp.hb_interval` | 30000 ms | 1000 ms | Detects a failed idle path, such as the standby path of a multi-homed association, within seconds. Heartbeats go out only on paths without data. |
+| `net.sctp.sack_timeout` | 200 ms | 50 ms | Acknowledges a lone message sooner, so a peer with a short RTO does not retransmit it needlessly. |
+| `net.sctp.prsctp_enable` | 1 | 0 | Stops advertising partial reliability (RFC 3758) in INIT. jSS7 never abandons a message, so nothing is lost; with 0 a peer cannot skip messages with FORWARD-TSN either, and peers that reject an INIT carrying the Forward-TSN-Supported parameter accept the association. |
+| `net.sctp.path_max_retrans` | 5 | 5 (default) | With the RTO values above a path is declared failed after about 5 s without acknowledgement. |
+| `net.sctp.association_max_retrans` | 10 | 10 (default) | The association is declared failed after about 10 s; keep it at least `path_max_retrans` × the number of paths. |
+
+`SCTP_NODELAY` needs no setting: jSS7 always sets it, so messages are sent at once instead of waiting to fill a packet.
+
+jSS7 cannot set the timers itself, since the JDK SCTP API has no option for them. Set them on the host, where they apply to associations created afterwards:
+
+```
+cat > /etc/sysctl.d/90-sctp.conf <<EOF
+net.sctp.rto_min = 300
+net.sctp.rto_initial = 500
+net.sctp.rto_max = 1000
+net.sctp.hb_interval = 1000
+net.sctp.sack_timeout = 50
+net.sctp.prsctp_enable = 0
+EOF
+sysctl --system
+```
+
+> [!NOTE]
+> The `net.sctp` sysctls are per network namespace. In a container set them inside the container's namespace; in Kubernetes they are unsafe sysctls, which the kubelet must allow (`--allowed-unsafe-sysctls='net.sctp.*'`) before a pod can set them in `securityContext.sysctls`.
+
+> [!WARNING]
+> These values assume round trips well below 100 ms. On a longer path raise `rto_min` to at least the peer's delayed SACK time plus 1.2 × the round trip, and `rto_max` to about three times `rto_min`.
 
 ## Building
 

@@ -22,6 +22,7 @@
 
 package org.mobicents.protocols.sctp.netty;
 
+import com.sun.nio.sctp.SctpStandardSocketOptions;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
@@ -686,6 +687,9 @@ public class NettyAssociationImpl implements Association {
         if (this.ipChannelType == IpChannelType.SCTP) {
             b.channel(AbortableNioSctpChannel.class);
             b.option(SctpChannelOption.SCTP_NODELAY, true);
+            SctpStandardSocketOptions.InitMaxStreams streams = this.management.initMaxStreams();
+            if (streams != null)
+                b.option(SctpChannelOption.SCTP_INIT_MAXSTREAMS, streams);
             b.handler(new NettySctpClientChannelInitializer(this));
         } else {
             b.channel(NioSocketChannel.class);
