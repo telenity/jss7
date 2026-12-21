@@ -33,6 +33,7 @@ import org.mobicents.protocols.ss7.sccp.message.SccpNoticeMessage;
  * @author baranowb
  * @author serey vetyutnev
  */
+// every method defaults to ignoring the indication: a listener implements only those it handles
 public interface SccpListener extends Serializable {
 
     /**
@@ -41,7 +42,8 @@ public interface SccpListener extends Serializable {
      *
      * @param message Message received
      */
-    public void onMessage(SccpDataMessage message);
+    default void onMessage(SccpDataMessage message) {
+    }
 
     /**
      * Called when N-NOTICE indication (on receiving UDTS, XUDTS or LUDTS)
@@ -50,7 +52,8 @@ public interface SccpListener extends Serializable {
      *
      * @param message Message received
      */
-    public void onNotice(SccpNoticeMessage message);
+    default void onNotice(SccpNoticeMessage message) {
+    }
 
     /**
      * Indication of N-COORD request
@@ -59,7 +62,8 @@ public interface SccpListener extends Serializable {
      * @param ssn
      * @param multiplicityIndicator
      */
-    public void onCoordRequest(int dpc, int ssn, int multiplicityIndicator);
+    default void onCoordRequest(int dpc, int ssn, int multiplicityIndicator) {
+    }
 
     /**
      * Indication of N-COORD response
@@ -68,7 +72,8 @@ public interface SccpListener extends Serializable {
      * @param ssn
      * @param multiplicityIndicator
      */
-    public void onCoordResponse(int dpc, int ssn, int multiplicityIndicator);
+    default void onCoordResponse(int dpc, int ssn, int multiplicityIndicator) {
+    }
 
     /**
      * Indication of N-STATE (subsystem state)
@@ -78,7 +83,8 @@ public interface SccpListener extends Serializable {
      * @param inService
      * @param multiplicityIndicator
      */
-    public void onState(int dpc, int ssn, boolean inService, int multiplicityIndicator);
+    default void onState(int dpc, int ssn, boolean inService, int multiplicityIndicator) {
+    }
 
     /**
      * Indication of N-PCSTATE (pointcode state)
@@ -88,6 +94,7 @@ public interface SccpListener extends Serializable {
      * @param restrictedImportanceLevel
      * @param remoteSccpStatus
      */
-    public void onPcState(int dpc, SignallingPointStatus status, int restrictedImportanceLevel, RemoteSccpStatus remoteSccpStatus);
+    default void onPcState(int dpc, SignallingPointStatus status, int restrictedImportanceLevel, RemoteSccpStatus remoteSccpStatus) {
+    }
 
 }

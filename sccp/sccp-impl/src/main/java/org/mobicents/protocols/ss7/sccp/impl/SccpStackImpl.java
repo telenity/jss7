@@ -112,6 +112,7 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
     protected MessageFactoryImpl messageFactory;
 
     protected SccpManagement sccpManagement;
+    private volatile SccpManagementObserver managementObserver;
     protected SccpRoutingControl sccpRoutingControl;
 
     protected Map<Integer, Mtp3UserPart> mtp3UserParts = new ConcurrentHashMap<>();
@@ -168,6 +169,15 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
 
     public SccpManagement getSccpManagement() {
         return sccpManagement;
+    }
+
+    /** One observer at a time; null removes it. See {@link SccpManagementObserver}. */
+    public void setManagementObserver(SccpManagementObserver managementObserver) {
+        this.managementObserver = managementObserver;
+    }
+
+    SccpManagementObserver getManagementObserver() {
+        return managementObserver;
     }
 
     public Map<Integer, Mtp3UserPart> getMtp3UserParts() {

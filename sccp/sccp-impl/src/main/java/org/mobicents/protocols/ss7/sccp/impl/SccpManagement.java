@@ -131,14 +131,15 @@ public class SccpManagement {
                             affectedSsn, affectedPc, subsystemMultiplicity, message.getSls()));
                 }
 
-                // Stop the SST if already started
-                this.cancelSst(affectedPc, affectedSsn);
+                this.allowRemoteSsn(affectedPc, affectedSsn);
 
-                if (affectedSsn == 1) {
-                    this.allowRsp(affectedPc, false, RemoteSccpStatus.available);
-                } else {
-                    // Mark remote SSN Allowed
-                    this.allowSsn(affectedPc, affectedSsn);
+                SccpManagementObserver observer = this.sccpStackImpl.getManagementObserver();
+                if (observer != null) {
+                    try {
+                        observer.onSsa(affectedPc, affectedSsn);
+                    } catch (Exception e) {
+                        logger.error("Exception in the SCCP management observer on SSA", e);
+                    }
                 }
                 break;
             case SSP:
@@ -213,6 +214,19 @@ public class SccpManagement {
             default:
                 logger.error("Received SCMG with unknown MessageType.");
                 break;
+        }
+    }
+
+    /** Applies an SSA: stops the SST, marks the SSN allowed (SSN 1: the remote SCCP). */
+    public void allowRemoteSsn(int affectedPc, int affectedSsn) {
+        // Stop the SST if already started
+        this.cancelSst(affectedPc, affectedSsn);
+
+        if (affectedSsn == 1) {
+            this.allowRsp(affectedPc, false, RemoteSccpStatus.available);
+        } else {
+            // Mark remote SSN Allowed
+            this.allowSsn(affectedPc, affectedSsn);
         }
     }
 
