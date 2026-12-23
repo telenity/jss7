@@ -70,7 +70,7 @@ public interface TCEndRequest extends DialogRequest {
     /**
      * Type of termination. See values of
      * {@link org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TerminationType
-     * TerminationType} enum.
+     * TerminationType} enum. Mandatory: a request without it fails.
      *
      * @param t
      */

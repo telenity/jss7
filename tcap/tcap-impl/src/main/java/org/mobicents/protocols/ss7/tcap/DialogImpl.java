@@ -28,7 +28,7 @@ import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
@@ -129,7 +129,7 @@ public class DialogImpl implements Dialog {
     private SccpAddress localAddress;
     private SccpAddress remoteAddress;
 
-    private Future idleTimerFuture;
+    private ScheduledFuture<?> idleTimerFuture;
     private boolean idleTimerActionTaken;
     private boolean idleTimerInvoked;
     private TRPseudoState state = TRPseudoState.Idle;
@@ -245,6 +245,7 @@ public class DialogImpl implements Dialog {
             this.provider.send(this.receivedBegin, false, destinationAddress,
                     originatingAddress != null ? originatingAddress : this.receivedBeginCalling,
                     this.seqControl, this.protocolClass);
+            this.idleTimerActionTaken = true; // the new destination answers the peer, no ABORT from here
             this.release();
         } catch (IOException e) {
             throw new TCAPSendException("Failed to forward TC-BEGIN", e);
@@ -566,7 +567,6 @@ public class DialogImpl implements Dialog {
                     this.provider.send(aos.toByteArray(), event.getReturnMessageOnError(), this.remoteAddress,
                             this.localAddress, this.seqControl, this.protocolClass);
                     this.setState(TRPseudoState.Active);
-                    this.getScheduledComponentList().clear();
                 } catch (Exception e) {
                     // FIXME: prepareComponents() may have moved invokes into operationsSent before send failed.
                     if (logger.isEnabledFor(Level.ERROR)) {
@@ -595,7 +595,6 @@ public class DialogImpl implements Dialog {
                     tcbm.encode(aos);
                     this.provider.send(aos.toByteArray(), event.getReturnMessageOnError(), this.remoteAddress,
                             this.localAddress, this.seqControl, this.protocolClass);
-                    this.getScheduledComponentList().clear();
                 } catch (Exception e) {
                     // FIXME: prepareComponents() may have moved invokes into operationsSent before send failed.
                     if (logger.isEnabledFor(Level.ERROR)) {
@@ -608,6 +607,7 @@ public class DialogImpl implements Dialog {
             }
 
         } finally {
+            dropScheduledComponents(); // of a failed request too: they must not go with the next one
             this.dialogLock.unlock();
         }
     }
@@ -629,15 +629,21 @@ public class DialogImpl implements Dialog {
             dialogLock.lock();
             TCEndMessageImpl tcbm = null;
 
+            if (event.getTerminationType() == null) {
+                throw new TCAPSendException("Termination type is not set");
+            }
+
+            if (event.getTerminationType() == TerminationType.PreArranged && state != TRPseudoState.Idle
+                    && state != TRPseudoState.Expunged) {
+                // ITU-T Q.774 prearranged end, also before the peer has answered: no TC-END is sent on the wire.
+                this.idleTimerActionTaken = true;
+                release();
+                return;
+            }
+
             if (state == TRPseudoState.InitialReceived) {
                 // ITU-T Q.774 dialogue end: TC-END may answer a received TC-BEGIN.
                 this.idleTimerActionTaken = true;
-
-                if (event.getTerminationType() != TerminationType.Basic) {
-                    // ITU-T Q.774 prearranged end: no TC-END is sent on the wire.
-                    release();
-                    return;
-                }
 
                 stopIdleTimer();
 
@@ -679,14 +685,9 @@ public class DialogImpl implements Dialog {
                 }
 
             } else if (state == TRPseudoState.Active) {
+                this.idleTimerActionTaken = true;
 
-                if (event.getTerminationType() != TerminationType.Basic) {
-                    // ITU-T Q.774 prearranged end: no TC-END is sent on the wire.
-                    release();
-                    return;
-                }
-
-                restartIdleTimer();
+                stopIdleTimer();
 
                 tcbm = (TCEndMessageImpl) TcapFactory.createTCEndMessage();
                 tcbm.setDestinationTransactionId(this.remoteTransactionId);
@@ -709,10 +710,9 @@ public class DialogImpl implements Dialog {
                 tcbm.encode(aos);
                 this.provider.send(aos.toByteArray(), event.getReturnMessageOnError(), this.remoteAddress,
                         this.localAddress, this.seqControl, this.protocolClass);
-
-                this.getScheduledComponentList().clear();
             } catch (Exception e) {
                 // FIXME: prepareComponents() may have moved invokes into operationsSent before send failed.
+                this.idleTimerActionTaken = false; // in onDialogTimeout: the peer was not told, it gets the P-ABORT
                 if (logger.isEnabledFor(Level.ERROR)) {
                     logger.error("Failed to send message: ", e);
                 }
@@ -722,6 +722,7 @@ public class DialogImpl implements Dialog {
                 release();
             }
         } finally {
+            dropScheduledComponents(); // of a failed request too: they must not go with the next one
             dialogLock.unlock();
         }
     }
@@ -792,6 +793,7 @@ public class DialogImpl implements Dialog {
             this.dialogLock.lock();
 
             if (this.state == TRPseudoState.InitialReceived || this.state == TRPseudoState.Active) {
+                this.idleTimerActionTaken = true; // in onDialogTimeout: the peer is told here, no second ABORT
                 // Q.774 Table 3 note 3 / 3.2.2.1: a refusal (any diagnostic; null and no-reason-given both mean
                 // dialogue-refused) forms a rejected AARE only before the dialogue is established, else ABRT
                 boolean dialogueUsed = this.lastACN != null;
@@ -852,6 +854,7 @@ public class DialogImpl implements Dialog {
 
                     this.getScheduledComponentList().clear();
                 } catch (Exception e) {
+                    this.idleTimerActionTaken = false; // in onDialogTimeout: the peer was not told, it gets the P-ABORT
                     if (logger.isEnabledFor(Level.ERROR)) {
                         logger.error("Failed to send message: ", e);
                     }
@@ -860,6 +863,7 @@ public class DialogImpl implements Dialog {
                     release();
                 }
             } else if (this.state == TRPseudoState.InitialSent) {
+                this.idleTimerActionTaken = true;
                 this.provider.counters.userAbortSent();
                 release();
             }
@@ -889,8 +893,8 @@ public class DialogImpl implements Dialog {
                     throw new TCAPSendException("There is already operation with such invoke id!");
                 }
 
+                invoke.setDialog(this); // first: without a dialog setState does nothing
                 invoke.setState(OperationState.Pending);
-                invoke.setDialog(this);
 
                 // Use the stack default timeout when the TC-user did not set one.
                 if (invoke.getTimeout() == TCAPStackImpl._EMPTY_INVOKE_TIMEOUT)
@@ -940,6 +944,16 @@ public class DialogImpl implements Dialog {
             }
             res.add(c);
         }
+    }
+
+    private void dropScheduledComponents() {
+        for (Component c : this.getScheduledComponentList()) {
+            // refused before it was tried to be sent: gives its id back. The others are Sent and wait for their timer
+            if (c.getType() == ComponentType.Invoke && ((InvokeImpl) c).getState() == OperationState.Pending) {
+                ((InvokeImpl) c).setState(OperationState.Idle);
+            }
+        }
+        this.getScheduledComponentList().clear();
     }
 
     public int getMaxUserDataLength() {
@@ -1237,6 +1251,12 @@ public class DialogImpl implements Dialog {
             if (state == TRPseudoState.Expunged) {
                 if (logger.isEnabledFor(Level.WARN)) {
                     logger.warn("Received TC-CONTINUE for already closed dialog: " + this);
+                }
+                if (this.remoteTransactionId == null) {
+                    // the first answer waited while the dialog ended: the peer could not be told then, it is now, as
+                    // for an answer that comes a moment later and finds no dialog
+                    this.provider.sendProviderAbort(PAbortCauseType.UnrecognizedTxID, msg.getOriginatingTransactionId(),
+                            remoteAddress, localAddress, this.seqControl, this.protocolClass);
                 }
                 return;
             }
@@ -1751,16 +1771,19 @@ public class DialogImpl implements Dialog {
     private void onIdleTimeout() {
         try {
             dialogLock.lock();
+            if (idleTimerFuture == null || idleTimerFuture.getDelay(TimeUnit.NANOSECONDS) > 0)
+                return; // stopped or restarted while this task waited for the lock
             idleTimerFuture = null;
 
             idleTimerActionTaken = false;
             idleTimerInvoked = true;
+            // calls onDialogTimeout of the TC user, whose keepAlive() or send() sets idleTimerActionTaken
             provider.timeout(this);
-            if (idleTimerActionTaken) {
-                startIdleTimer();
-            } else {
+            if (!idleTimerActionTaken) {
                 provider.counters.dialogTimeout();
                 sendAbnormalDialog(PAbortCauseType.ResourceLimitation);
+            } else if (state != TRPseudoState.Expunged) {
+                restartIdleTimer();
             }
 
         } finally {

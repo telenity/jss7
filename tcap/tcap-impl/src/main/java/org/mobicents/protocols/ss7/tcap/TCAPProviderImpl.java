@@ -814,6 +814,11 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
             try {
                 dialog.dialogLock.lock();
 
+                if (dialog.getState() == TRPseudoState.Expunged) {
+                    logger.warn("Received a notice for already closed dialog: " + dialog);
+                    return; // it ended while the notice waited for the lock
+                }
+
                 this.deliver(dialog, ind);
 
                 if (dialog.getState() != TRPseudoState.Active) {

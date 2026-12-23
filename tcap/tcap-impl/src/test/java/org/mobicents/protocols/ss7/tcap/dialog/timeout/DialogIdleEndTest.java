@@ -183,7 +183,6 @@ public class DialogIdleEndTest extends SccpHarness {
         client.waitFor(_WAIT);
         client.sendBegin();
         latch.await(_LATCH_TIMEOUT, TimeUnit.MILLISECONDS);
-        acceptProviderAbortFirst(clientExpectedEvents, client.getObserverdEvents());
         client.compareEvents(clientExpectedEvents);
         server.compareEvents(serverExpectedEvents);
     }
@@ -257,7 +256,6 @@ public class DialogIdleEndTest extends SccpHarness {
         client.waitFor(_WAIT);
         server.sendContinue();
         latch.await(_LATCH_TIMEOUT, TimeUnit.MILLISECONDS);
-        acceptProviderAbortFirst(clientExpectedEvents, client.getObserverdEvents());
         client.compareEvents(clientExpectedEvents);
         server.compareEvents(serverExpectedEvents);
     }
@@ -337,7 +335,6 @@ public class DialogIdleEndTest extends SccpHarness {
         client.waitFor(_WAIT);
         client.sendContinue();
         latch.await(_LATCH_TIMEOUT, TimeUnit.MILLISECONDS);
-        acceptProviderAbortFirst(clientExpectedEvents, client.getObserverdEvents());
         client.compareEvents(clientExpectedEvents);
         server.compareEvents(serverExpectedEvents);
     }
@@ -541,19 +538,6 @@ public class DialogIdleEndTest extends SccpHarness {
         client.waitFor(_WAIT);
         client.compareEvents(clientExpectedEvents);
         server.compareEvents(serverExpectedEvents);
-    }
-
-    /**
-     * The server's TC-U-ABORT from onDialogTimeout is followed by the stack's own P-Abort; the two may reach the client
-     * in either order, the first one ends the client's dialogue.
-     */
-    private static void acceptProviderAbortFirst(List<TestEvent> expected, List<TestEvent> observed) {
-        for (int i = 0; i < expected.size() && i < observed.size(); i++) {
-            TestEvent e = expected.get(i);
-            if (e.getEventType() == EventType.UAbort && observed.get(i).getEventType() == EventType.PAbort) {
-                expected.set(i, TestEvent.createReceivedEvent(EventType.PAbort, null, e.getSequence(), e.getTimestamp()));
-            }
-        }
     }
 
     /**

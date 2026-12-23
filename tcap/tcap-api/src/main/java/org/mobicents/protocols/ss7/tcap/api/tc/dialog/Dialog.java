@@ -153,6 +153,8 @@ public interface Dialog {
     /**
      * Schedules component for sending. All components on list are queued.
      * Components are sent once message primitive is issued.
+     * A TC-CONTINUE or TC-END request that fails drops them. An invoke that was already prepared for sending stays
+     * outstanding until it times out or the dialog is released, and its invoke id stays in use.
      *
      * @param componentRequest
      * @throws TCAPSendException
