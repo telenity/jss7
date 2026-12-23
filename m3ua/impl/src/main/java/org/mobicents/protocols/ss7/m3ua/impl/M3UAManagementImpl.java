@@ -256,10 +256,6 @@ public class M3UAManagementImpl extends Mtp3UserPartBaseImpl implements M3UAMana
         this.transportManagement = transportManagement;
     }
 
-    public boolean isSctpLibNettySupport() {
-        return true;
-    }
-
     public void start() throws Exception {
 
         if (this.transportManagement == null) {

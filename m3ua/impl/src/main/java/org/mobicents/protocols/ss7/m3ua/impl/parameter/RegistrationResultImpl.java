@@ -22,8 +22,7 @@
 
 package org.mobicents.protocols.ss7.m3ua.impl.parameter;
 
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
+import java.util.Arrays;
 
 import org.mobicents.protocols.ss7.m3ua.parameter.LocalRKIdentifier;
 import org.mobicents.protocols.ss7.m3ua.parameter.Parameter;
@@ -37,7 +36,6 @@ public class RegistrationResultImpl extends ParameterImpl implements Registratio
     private RegistrationStatus status;
     private RoutingContext rc;
 
-    private ByteBuf buf = Unpooled.buffer(24);
     private byte[] value;
 
     public RegistrationResultImpl(byte[] data) {
@@ -70,7 +68,7 @@ public class RegistrationResultImpl extends ParameterImpl implements Registratio
 
             // The Parameter Length does not include any padding octets. We have
             // to consider padding here
-            pos += (pos % 4);
+            pos = (pos + 3) & ~3;
         }// end of while
     }
 
@@ -80,19 +78,7 @@ public class RegistrationResultImpl extends ParameterImpl implements Registratio
         this.status = status;
         this.rc = rc;
 
-        this.encode();
-    }
-
-    private void encode() {
-        ((LocalRKIdentifierImpl) this.localRKId).write(buf);
-
-        ((RoutingContextImpl) rc).write(buf);
-
-        ((RegistrationStatusImpl) this.status).write(buf);
-
-        int length = buf.readableBytes();
-        value = new byte[length];
-        buf.getBytes(buf.readerIndex(), value);
+        this.value = encodeAll(Arrays.asList(localRKId, rc, status));
     }
 
     @Override

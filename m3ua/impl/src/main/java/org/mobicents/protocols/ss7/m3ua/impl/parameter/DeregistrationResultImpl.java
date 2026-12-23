@@ -27,8 +27,7 @@ import org.mobicents.protocols.ss7.m3ua.parameter.DeregistrationStatus;
 import org.mobicents.protocols.ss7.m3ua.parameter.Parameter;
 import org.mobicents.protocols.ss7.m3ua.parameter.RoutingContext;
 
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
+import java.util.Arrays;
 
 /**
  *
@@ -42,15 +41,13 @@ public class DeregistrationResultImpl extends ParameterImpl implements
     private DeregistrationStatus status;
     private byte[] value;
 
-    private ByteBuf buf = Unpooled.buffer(16);
-
     public DeregistrationResultImpl(RoutingContext rc,
                                     DeregistrationStatus status) {
         this.tag = Parameter.Deregistration_Result;
         this.rc = rc;
         this.status = status;
 
-        this.encode();
+        this.value = encodeAll(Arrays.asList(rc, status));
     }
 
     public DeregistrationResultImpl(byte[] data) {
@@ -79,17 +76,8 @@ public class DeregistrationResultImpl extends ParameterImpl implements
 
             // The Parameter Length does not include any padding octets. We have
             // to consider padding here
-            pos += (pos % 4);
+            pos = (pos + 3) & ~3;
         }// end of while
-    }
-
-    private void encode() {
-        ((RoutingContextImpl) this.rc).write(buf);
-        ((DeregistrationStatusImpl) this.status).write(buf);
-
-        int length = buf.readableBytes();
-        value = new byte[length];
-        buf.getBytes(buf.readerIndex(), value);
     }
 
     @Override

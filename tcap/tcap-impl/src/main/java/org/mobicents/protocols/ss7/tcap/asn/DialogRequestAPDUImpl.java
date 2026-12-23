@@ -120,15 +120,6 @@ public class DialogRequestAPDUImpl implements DialogRequestAPDU {
         return false;
     }
 
-    /**
-     * Return true if the decoded request contained malformed User Information element
-     *
-     * @return true if the decoded request contained malformed User Information element
-     */
-    public boolean isMalformedUserInformation() {
-        return malformedUserInformation;
-    }
-
     public String toString() {
         return "DialogRequestAPDU[acn=" + acn + ", ui=" + (malformedUserInformation ? "<MALFORMED>" : ui) + "]";
     }

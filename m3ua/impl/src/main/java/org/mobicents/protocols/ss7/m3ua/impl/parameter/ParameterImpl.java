@@ -22,9 +22,13 @@
 
 package org.mobicents.protocols.ss7.m3ua.impl.parameter;
 
+import java.util.List;
+
 import org.mobicents.protocols.ss7.m3ua.parameter.Parameter;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.buffer.Unpooled;
 
 /**
  * @author amit bhayani
@@ -40,6 +44,19 @@ public abstract class ParameterImpl implements Parameter {
     }
 
     protected abstract byte[] getValue();
+
+    /**
+     * Value of a parameter that is made of other parameters (RFC 4666 3.6). Absent (null) ones are left out.
+     */
+    static byte[] encodeAll(List<? extends Parameter> parameters) {
+        ByteBuf encoded = Unpooled.buffer();
+        for (Parameter parameter : parameters) {
+            if (parameter != null) {
+                ((ParameterImpl) parameter).write(encoded);
+            }
+        }
+        return ByteBufUtil.getBytes(encoded);
+    }
 
     public void write(ByteBuf buffer) {
         // obtain encoded value

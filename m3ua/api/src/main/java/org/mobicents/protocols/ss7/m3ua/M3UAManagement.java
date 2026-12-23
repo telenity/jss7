@@ -118,13 +118,6 @@ public interface M3UAManagement {
     boolean getStatisticsEnabled();
 
     /**
-     * Returns if an SCTP level supports netty.
-     *
-     * @return
-     */
-    boolean isSctpLibNettySupport();
-
-    /**
      * Start M3UA stack
      *
      * @throws Exception

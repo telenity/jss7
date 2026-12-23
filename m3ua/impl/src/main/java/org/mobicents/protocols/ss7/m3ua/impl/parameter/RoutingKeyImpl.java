@@ -22,9 +22,8 @@
 
 package org.mobicents.protocols.ss7.m3ua.impl.parameter;
 
-import io.netty.buffer.ByteBuf;
-import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import javolution.xml.XMLFormat;
 import javolution.xml.XMLSerializable;
@@ -64,8 +63,6 @@ public class RoutingKeyImpl extends ParameterImpl implements RoutingKey, XMLSeri
     private DestinationPointCode[] dpc;
     private ServiceIndicators[] servInds;
     private OPCList[] opcList;
-
-    private ByteBuf buf = Unpooled.buffer(256);
 
     private byte[] value;
 
@@ -141,7 +138,7 @@ public class RoutingKeyImpl extends ParameterImpl implements RoutingKey, XMLSeri
 
             // The Parameter Length does not include any padding octets. We have
             // to consider padding here
-            pos += (pos % 4);
+            pos = (pos + 3) & ~3;
         }// end of while
 
         this.dpc = new DestinationPointCode[dpcList.size()];
@@ -159,37 +156,17 @@ public class RoutingKeyImpl extends ParameterImpl implements RoutingKey, XMLSeri
     }
 
     private void encode() {
-        if (this.localRkId != null) {
-            ((LocalRKIdentifierImpl) this.localRkId).write(buf);
-        }
-
-        if (this.rc != null) {
-            ((RoutingContextImpl) rc).write(buf);
-        }
-
-        if (this.trafMdTy != null) {
-            ((TrafficModeTypeImpl) trafMdTy).write(buf);
-        }
-
-        if (this.netApp != null) {
-            ((NetworkAppearanceImpl) this.netApp).write(buf);
-        }
-
-        for (int i = 0; i < this.dpc.length; i++) {
-            ((DestinationPointCodeImpl) this.dpc[i]).write(buf);
-
-            if (this.servInds != null) {
-                ((ServiceIndicatorsImpl) this.servInds[i]).write(buf);
+        List<Parameter> params = new ArrayList<>(Arrays.asList(localRkId, rc, trafMdTy, netApp));
+        for (int i = 0; i < dpc.length; i++) {
+            params.add(dpc[i]);
+            if (servInds != null) {
+                params.add(servInds[i]);
             }
-
-            if (this.opcList != null) {
-                ((OPCListImpl) this.opcList[i]).write(buf);
+            if (opcList != null) {
+                params.add(opcList[i]);
             }
         }
-
-        int length = buf.readableBytes();
-        value = new byte[length];
-        buf.getBytes(buf.readerIndex(), value);
+        value = encodeAll(params);
     }
 
     @Override

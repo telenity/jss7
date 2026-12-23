@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.util.Arrays;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import javolution.xml.XMLObjectReader;
 import javolution.xml.XMLObjectWriter;
@@ -693,6 +694,46 @@ public class ParameterTest {
         RegistrationStatusImpl crrId2 = (RegistrationStatusImpl) factory.createParameter(getTag(data), getValue(data));
 
         assertEquals(crrId2.getStatus(), 11);
+    }
+
+    /** Service Indicators is the only RKM parameter whose length is not a multiple of 4 (RFC 4666 3.2 padding). */
+    @Test
+    public void testRoutingKeyDecodePadding() {
+        for (int count = 1; count <= 5; count++) {
+            short[] si = new short[count];
+            Arrays.fill(si, (short) 3);
+            RoutingKeyImpl key = (RoutingKeyImpl) factory.createRoutingKey(factory.createLocalRKIdentifier(12), null,
+                    null, null,
+                    new DestinationPointCode[]{factory.createDestinationPointCode(123, (short) 0),
+                            factory.createDestinationPointCode(456, (short) 0)},
+                    new ServiceIndicators[]{factory.createServiceIndicators(si), factory.createServiceIndicators(si)},
+                    null);
+
+            RoutingKeyImpl decoded = (RoutingKeyImpl) factory.createParameter(Parameter.Routing_Key, key.getValue());
+
+            assertEquals(2, decoded.getDestinationPointCodes().length);
+            assertEquals(456, decoded.getDestinationPointCodes()[1].getPointCode());
+            assertEquals(2, decoded.getServiceIndicators().length);
+            assertArrayEquals(si, decoded.getServiceIndicators()[0].getIndicators());
+            assertArrayEquals(si, decoded.getServiceIndicators()[1].getIndicators());
+        }
+    }
+
+    @Test
+    public void testRoutingKeyManagementEncoding() {
+        LocalRKIdentifier localRkId = factory.createLocalRKIdentifier(12);
+        RoutingContext rc = factory.createRoutingContext(new long[]{1});
+        RoutingKeyImpl key = (RoutingKeyImpl) factory.createRoutingKey(localRkId, rc, null, null,
+                new DestinationPointCode[]{factory.createDestinationPointCode(123, (short) 0)},
+                new ServiceIndicators[]{factory.createServiceIndicators(new short[]{3})}, null);
+        assertEquals("020a00080000000c" + "0006000800000001" + "020b00080000007b" + "020c000503000000",
+                ByteBufUtil.hexDump(key.getValue()));
+        assertEquals("020a00080000000c" + "0006000800000001" + "0212000800000000",
+                ByteBufUtil.hexDump(((ParameterImpl) factory.createRegistrationResult(localRkId,
+                        factory.createRegistrationStatus(0), rc)).getValue()));
+        assertEquals("0006000800000001" + "0213000800000000",
+                ByteBufUtil.hexDump(((ParameterImpl) factory.createDeregistrationResult(rc,
+                        factory.createDeregistrationStatus(0))).getValue()));
     }
 
     @Test
