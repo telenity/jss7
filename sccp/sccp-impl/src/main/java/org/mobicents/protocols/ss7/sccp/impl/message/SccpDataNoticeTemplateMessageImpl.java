@@ -87,163 +87,76 @@ public abstract class SccpDataNoticeTemplateMessageImpl extends SccpSegmentableM
     public void decode(InputStream in) throws IOException {
         switch (this.type) {
             case SccpMessage.MESSAGE_TYPE_UDT:
-            case SccpMessage.MESSAGE_TYPE_UDTS: {
+            case SccpMessage.MESSAGE_TYPE_UDTS:
                 this.setSecondParamaterData(in.read());
-
-                int cpaPointer = in.read() & 0xff;
-                in.mark(in.available());
-
-                in.skip(cpaPointer - 1);
-                int len = in.read() & 0xff;
-
-                byte[] buffer = new byte[len];
-                in.read(buffer);
-
-                calledParty = SccpAddressCodec.decode(buffer);
-
-                in.reset();
-                cpaPointer = in.read() & 0xff;
-                in.mark(in.available());
-
-                in.skip(cpaPointer - 1);
-                len = in.read() & 0xff;
-
-                buffer = new byte[len];
-                in.read(buffer);
-
-                callingParty = SccpAddressCodec.decode(buffer);
-
-                in.reset();
-                cpaPointer = in.read() & 0xff;
-
-                in.skip(cpaPointer - 1);
-                len = in.read() & 0xff;
-
-                data = new byte[len];
-                in.read(data);
-            }
-            break;
+                calledParty = SccpAddressCodec.decode(readParameter(in, 1, 1));
+                callingParty = SccpAddressCodec.decode(readParameter(in, 1, 1));
+                data = readParameter(in, 1, 1);
+                break;
 
             case SccpMessage.MESSAGE_TYPE_XUDT:
-            case SccpMessage.MESSAGE_TYPE_XUDTS: {
-                this.setSecondParamaterData(in.read());
-
-                this.hopCounter = new HopCounterImpl((byte) in.read());
-                if (this.hopCounter.getValue() > HopCounter.COUNT_HIGH || this.hopCounter.getValue() <= HopCounter.COUNT_LOW) {
-                    throw new IOException("Hop Counter must be between 1 and 15, it is: " + this.hopCounter);
-                }
-
-                int pointer = in.read() & 0xff;
-                in.mark(in.available());
-                if (pointer - 1 != in.skip(pointer - 1)) {
-                    throw new IOException(NOT_ENOUGH_DATA_ERROR);
-                }
-                int len = in.read() & 0xff;
-
-                byte[] buffer = new byte[len];
-                in.read(buffer);
-
-                calledParty = SccpAddressCodec.decode(buffer);
-
-                in.reset();
-
-                pointer = in.read() & 0xff;
-
-                in.mark(in.available());
-
-                if (pointer - 1 != in.skip(pointer - 1)) {
-                    throw new IOException(NOT_ENOUGH_DATA_ERROR);
-                }
-                len = in.read() & 0xff;
-
-                buffer = new byte[len];
-                in.read(buffer);
-
-                callingParty = SccpAddressCodec.decode(buffer);
-
-                in.reset();
-                pointer = in.read() & 0xff;
-                in.mark(in.available());
-                if (pointer - 1 != in.skip(pointer - 1)) {
-                    throw new IOException(NOT_ENOUGH_DATA_ERROR);
-                }
-                len = in.read() & 0xff;
-
-                data = new byte[len];
-                in.read(data);
-
-                in.reset();
-                pointer = in.read() & 0xff;
-                in.mark(in.available());
-
-                if (pointer == 0) {
-                    // we are done
-                    return;
-                }
-                if (pointer - 1 != in.skip(pointer - 1)) {
-                    throw new IOException(NOT_ENOUGH_DATA_ERROR);
-                }
-
-                this.decodeOptionalPart(in);
-            }
-            break;
+            case SccpMessage.MESSAGE_TYPE_XUDTS:
+                this.decodeWithHopCounter(in, 1);
+                break;
 
             case SccpMessage.MESSAGE_TYPE_LUDT:
-            case SccpMessage.MESSAGE_TYPE_LUDTS: {
-                this.setSecondParamaterData(in.read());
-
-                this.hopCounter = new HopCounterImpl((byte) in.read());
-                if (this.hopCounter.getValue() > HopCounter.COUNT_HIGH || this.hopCounter.getValue() <= HopCounter.COUNT_LOW) {
-                    throw new IOException("Hop Counter must be between 1 and 15, it is: " + this.hopCounter);
-                }
-
-                int pointer = (in.read() & 0xff) + ((in.read() & 0xff) << 8);
-                in.mark(in.available());
-                if (pointer - 1 != in.skip(pointer - 1)) {
-                    throw new IOException(NOT_ENOUGH_DATA_ERROR);
-                }
-                int len = in.read() & 0xff;
-                byte[] buffer = new byte[len];
-                in.read(buffer);
-                calledParty = SccpAddressCodec.decode(buffer);
-
-                in.reset();
-                pointer = (in.read() & 0xff) + ((in.read() & 0xff) << 8);
-                in.mark(in.available());
-                if (pointer - 1 != in.skip(pointer - 1)) {
-                    throw new IOException(NOT_ENOUGH_DATA_ERROR);
-                }
-                len = in.read() & 0xff;
-                buffer = new byte[len];
-                in.read(buffer);
-                callingParty = SccpAddressCodec.decode(buffer);
-
-                in.reset();
-                pointer = (in.read() & 0xff) + ((in.read() & 0xff) << 8);
-                in.mark(in.available());
-                if (pointer - 1 != in.skip(pointer - 1)) {
-                    throw new IOException(NOT_ENOUGH_DATA_ERROR);
-                }
-                len = (in.read() & 0xff) + ((in.read() & 0xff) << 8);
-                data = new byte[len];
-                in.read(data);
-
-                in.reset();
-                pointer = (in.read() & 0xff) + ((in.read() & 0xff) << 8);
-                in.mark(in.available());
-
-                if (pointer == 0) {
-                    // we are done
-                    return;
-                }
-                if (pointer - 1 != in.skip(pointer - 1)) {
-                    throw new IOException(NOT_ENOUGH_DATA_ERROR);
-                }
-
-                this.decodeOptionalPart(in);
-            }
-            break;
+            case SccpMessage.MESSAGE_TYPE_LUDTS:
+                this.decodeWithHopCounter(in, 2);
+                break;
         }
+    }
+
+    /** XUDT(S) and LUDT(S) differ in the size of the pointers and of the data length: one or two octets. */
+    private void decodeWithHopCounter(InputStream in, int octets) throws IOException {
+        this.setSecondParamaterData(in.read());
+
+        this.hopCounter = new HopCounterImpl((byte) in.read());
+        if (this.hopCounter.getValue() > HopCounter.COUNT_HIGH || this.hopCounter.getValue() <= HopCounter.COUNT_LOW) {
+            throw new IOException("Hop Counter must be between 1 and 15, it is: " + this.hopCounter);
+        }
+
+        calledParty = SccpAddressCodec.decode(readParameter(in, octets, 1));
+        callingParty = SccpAddressCodec.decode(readParameter(in, octets, 1));
+        data = readParameter(in, octets, octets);
+
+        int pointer = readNumber(in, octets);
+        if (pointer == 0) {
+            // we are done
+            return;
+        }
+        if (pointer - 1 != in.skip(pointer - 1)) {
+            throw new IOException(NOT_ENOUGH_DATA_ERROR);
+        }
+
+        this.decodeOptionalPart(in);
+    }
+
+    /**
+     * Reads a pointer and the parameter it leads to, and leaves the stream behind the pointer. A message that ends before
+     * the parameter does is an error (Q.714 3.8.3.3 b).
+     */
+    private static byte[] readParameter(InputStream in, int pointerOctets, int lengthOctets) throws IOException {
+        int pointer = readNumber(in, pointerOctets);
+        in.mark(in.available());
+        if (pointer - 1 != in.skip(pointer - 1))
+            throw new IOException(NOT_ENOUGH_DATA_ERROR);
+        byte[] buffer = new byte[readNumber(in, lengthOctets)];
+        if (buffer.length > 0 && in.read(buffer) != buffer.length)
+            throw new IOException(NOT_ENOUGH_DATA_ERROR);
+        in.reset();
+        return buffer;
+    }
+
+    /** One octet, or two with the least significant first. */
+    private static int readNumber(InputStream in, int octets) throws IOException {
+        int value = 0;
+        for (int i = 0; i < octets; i++) {
+            int b = in.read();
+            if (b < 0)
+                throw new IOException(NOT_ENOUGH_DATA_ERROR);
+            value |= b << (8 * i);
+        }
+        return value;
     }
 
     /** Optional parameters up to EOP (0); a missing EOP or a parameter cut short is an error. */

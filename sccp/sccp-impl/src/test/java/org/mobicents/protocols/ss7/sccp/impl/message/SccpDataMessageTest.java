@@ -139,10 +139,55 @@ public class SccpDataMessageTest {
         decode(new byte[]{17, (byte) 129, 15, 4, 6, 10, 15, 2, 66, 8, 4, 67, 1, 0, 6, 5, 11, 12, 13, 14, 15, 0x77, 5, (byte) 0xAA});
     }
 
-    private void decode(byte[] b) throws Exception {
+    /** A message cut at any octet is an error; it is not filled up with zeros and routed. The same for UDTS, XUDTS and LUDTS. */
+    @Test
+    public void truncatedMessageIsRejected() throws Exception {
+        for (byte[] b : new byte[][]{getDataUdt(), getDataXudt(), getDataXudt1(), getDataXudt3(), getDataLudt1(), getDataLudt2(), getDataLudt3()}) {
+            for (int notice = 0; notice < 2; notice++, b[0]++) {
+                decode(b);
+                for (int len = 1; len < b.length; len++)
+                    assertRejected("type " + b[0] + " cut to " + len + " of " + b.length + " octets", Arrays.copyOf(b, len));
+            }
+        }
+    }
+
+    /** A pointer of 0 for a mandatory parameter, or one past the end of the message. */
+    @Test
+    public void wrongPointerIsRejected() throws Exception {
+        for (int pointer = 2; pointer <= 4; pointer++) {
+            for (int value : new int[]{0, 100, 255}) {
+                byte[] b = getDataUdt2();
+                b[pointer] = (byte) value;
+                assertRejected("pointer at " + pointer + " = " + value, b);
+            }
+        }
+    }
+
+    /** The pointers, not the order of the parameters, say where a parameter is; octets that no pointer leads to are ignored. */
+    @Test
+    public void parametersAreFoundByTheirPointers() throws Exception {
+        // data, a spare octet, calling, called, two octets more
+        byte[] b = new byte[]{9, (byte) 129, 15, 9, 1, 5, 11, 12, 13, 14, 15, 0x55, 4, 67, 1, 0, 6, 2, 66, 8, 0, 0};
+        SccpDataMessage msg = (SccpDataMessage) decode(b);
+        assertEquals(8, msg.getCalledPartyAddress().getSubsystemNumber());
+        assertEquals(1, msg.getCallingPartyAddress().getSignalingPointCode());
+        assertEquals(6, msg.getCallingPartyAddress().getSubsystemNumber());
+        assertArrayEquals(getDataXudt1Src(), msg.getData());
+    }
+
+    private void assertRejected(String what, byte[] b) throws Exception {
+        try {
+            decode(b);
+        } catch (IOException e) {
+            return;
+        }
+        fail(what + ": decoded");
+    }
+
+    private SccpMessageImpl decode(byte[] b) throws Exception {
         ByteArrayInputStream buf = new ByteArrayInputStream(b);
         int type = buf.read();
-        messageFactory.createMessage(type, 1, 2, 0, buf);
+        return messageFactory.createMessage(type, 1, 2, 0, buf);
     }
 
     public static byte[] getDataXudt1Src() {
