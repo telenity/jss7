@@ -37,4 +37,21 @@ public interface RemoteSignalingPointCode {
 
     public boolean isRemoteSccpProhibited();
 
+    /**
+     * Messages handed to MTP for this point code: a segmented message counts once, SCCP management messages do not count.
+     * Like the other counters of this object it only grows, from the creation of the object on: a reader keeps its last
+     * reading and takes the difference.
+     */
+    long getMessagesSent();
+
+    /**
+     * Messages for this point code that were dropped or returned, because it or its subsystem was not available or sending
+     * failed. A message that took the other address of its rule is not counted; one that found no address of its rule
+     * available counts once at each of their point codes.
+     */
+    long getMessagesFailed();
+
+    /** UDTS, XUDTS and LUDTS messages received from this point code (the OPC); each segment counts. */
+    long getNoticesReceived();
+
 }

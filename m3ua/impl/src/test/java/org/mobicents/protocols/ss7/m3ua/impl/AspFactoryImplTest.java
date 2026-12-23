@@ -38,6 +38,7 @@ import org.mobicents.protocols.api.PayloadData;
 import org.mobicents.protocols.ss7.m3ua.ExchangeType;
 import org.mobicents.protocols.ss7.m3ua.Functionality;
 import org.mobicents.protocols.ss7.m3ua.impl.message.MessageFactoryImpl;
+import org.mobicents.protocols.ss7.m3ua.impl.message.transfer.PayloadDataImpl;
 import org.mobicents.protocols.ss7.m3ua.impl.parameter.ParameterFactoryImpl;
 import org.mobicents.protocols.ss7.m3ua.message.M3UAMessage;
 import org.mobicents.protocols.ss7.m3ua.message.MessageClass;
@@ -219,6 +220,34 @@ public class AspFactoryImplTest {
         org.mobicents.protocols.ss7.m3ua.message.mgmt.Error error = (org.mobicents.protocols.ss7.m3ua.message.mgmt.Error) sent.get(0);
         assertEquals(ErrorCode.Invalid_Routing_Context, error.getErrorCode().getCode());
         assertArrayEquals(new long[] { 999 }, error.getRoutingContext().getRoutingContexts());
+    }
+
+    @Test
+    public void onlyDataMessagesAreCounted() {
+        TestAssociation association = new TestAssociation(false);
+        AspFactoryImpl factory = new AspFactoryImpl("asp1", 256, 1, false);
+        factory.association = association;
+        factory.setM3UAManagement(new M3UAManagementImpl("AspFactoryImplTest"));
+        factory.setFunctionality(Functionality.AS);
+        PayloadDataImpl data = (PayloadDataImpl) new MessageFactoryImpl().createMessage(MessageClass.TRANSFER_MESSAGES,
+                MessageType.PAYLOAD);
+        data.setData(new ParameterFactoryImpl().createProtocolData(1, 2, 3, 2, 0, 0, new byte[] { 1 }));
+
+        factory.write(newAspUp());
+        ReferenceCountUtil.release(association.byteBuf);
+        assertEquals(0, factory.getDataSent());
+        factory.write(data);
+        ReferenceCountUtil.release(association.byteBuf);
+        assertEquals(1, factory.getDataSent());
+        assertEquals(0, factory.getDataReceived());
+
+        factory.read(data);
+        assertEquals(1, factory.getDataReceived());
+        assertEquals(1, factory.getDataSent());
+
+        factory.association = new TestAssociation(true); // a send that fails is not counted
+        factory.write(data);
+        assertEquals(1, factory.getDataSent());
     }
 
     private static AspFactoryImpl newFactory(TestAssociation association) {

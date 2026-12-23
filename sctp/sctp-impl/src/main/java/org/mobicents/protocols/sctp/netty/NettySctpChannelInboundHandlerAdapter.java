@@ -27,6 +27,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOption;
+import io.netty.channel.ChannelOutboundBuffer;
 import io.netty.channel.sctp.SctpMessage;
 
 import org.apache.log4j.Logger;
@@ -163,6 +164,12 @@ public class NettySctpChannelInboundHandlerAdapter extends ChannelInboundHandler
         }
 
         this.association.read(payload);
+    }
+
+    long pendingWriteBytes() {
+        Channel ch = this.channel;
+        ChannelOutboundBuffer buffer = ch == null ? null : ch.unsafe().outboundBuffer(); // null once closed
+        return buffer == null ? 0 : buffer.totalPendingWriteBytes();
     }
 
     protected void writeAndFlush(Object message) {

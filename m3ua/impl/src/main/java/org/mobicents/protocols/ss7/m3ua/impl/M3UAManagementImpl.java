@@ -52,7 +52,6 @@ import org.mobicents.protocols.ss7.m3ua.AspFactory;
 import org.mobicents.protocols.ss7.m3ua.ExchangeType;
 import org.mobicents.protocols.ss7.m3ua.Functionality;
 import org.mobicents.protocols.ss7.m3ua.IPSPType;
-import org.mobicents.protocols.ss7.m3ua.M3UACounterProvider;
 import org.mobicents.protocols.ss7.m3ua.M3UAManagement;
 import org.mobicents.protocols.ss7.m3ua.M3UAManagementEventListener;
 import org.mobicents.protocols.ss7.m3ua.RouteKey;
@@ -102,7 +101,6 @@ public class M3UAManagementImpl extends Mtp3UserPartBaseImpl implements M3UAMana
     protected List<AspFactory> aspfactories = new CopyOnWriteArrayList<>();
 
     protected M3UAScheduler m3uaScheduler = new M3UAScheduler();
-    protected M3UACounterProviderImpl m3uaCounterProvider;
 
     private final StringBuilder persistFile = new StringBuilder();
 
@@ -137,8 +135,6 @@ public class M3UAManagementImpl extends Mtp3UserPartBaseImpl implements M3UAMana
     protected int timeBetweenHeartbeat = 5000; // 5 sec default
 
     private M3UARouteManagement routeManagement = null;
-
-    private boolean statisticsEnabled = false;
 
     protected List<M3UAManagementEventListener> managementEventListeners = new CopyOnWriteArrayList<>();
 
@@ -1063,30 +1059,4 @@ public class M3UAManagementImpl extends Mtp3UserPartBaseImpl implements M3UAMana
         payload.setRoutingContext(asImpl.getRoutingContext());
         asImpl.write(payload);
     }
-
-    @Override
-    public M3UACounterProvider getCounterProvider() {
-        return m3uaCounterProvider;
-    }
-
-    public M3UACounterProviderImpl getCounterProviderImpl() {
-        return m3uaCounterProvider;
-    }
-
-    @Override
-    public void setStatisticsEnabled(boolean val) throws Exception {
-        if (!this.isStarted)
-            throw new Exception("StatisticsEnabled parameter can be updated only when M3UA management is running");
-
-        if (this.m3uaCounterProvider == null)
-            this.m3uaCounterProvider = new M3UACounterProviderImpl(this);
-
-        statisticsEnabled = val;
-    }
-
-    @Override
-    public boolean getStatisticsEnabled() {
-        return statisticsEnabled;
-    }
-
 }

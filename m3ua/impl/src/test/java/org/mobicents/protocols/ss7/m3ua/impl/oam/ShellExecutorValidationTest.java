@@ -70,6 +70,16 @@ public class ShellExecutorValidationTest {
     }
 
     @Test
+    public void statsShowTheCounters() {
+        assertEquals("No Association defined yet", sctp("sctp association stats"));
+        assertEquals("No ASP defined yet", m3ua("m3ua asp stats"));
+        sctp("sctp association create A1 CLIENT 198.51.100.10 2905 192.0.2.1 2905");
+        m3ua("m3ua asp create ASP1 A1");
+        assertEquals("ASSOCIATION name=A1 up=false down-count=0 pending-write-bytes=0\n", sctp("sctp association stats"));
+        assertEquals("ASP name=ASP1 sctpAssoc=A1 data-sent=0 data-received=0\n", m3ua("m3ua asp stats"));
+    }
+
+    @Test
     public void unknownSocketTypeIsRejected() {
         assertEquals("Unknown socket-type 'TCPX'. Expected: SCTP, TCP",
                 sctp("sctp server create S1 192.0.2.1 2905 TCPX"));
@@ -106,5 +116,19 @@ public class ShellExecutorValidationTest {
         assertEquals("Invalid Command", m3ua("m3ua route remove AS1 1001 2000"));
         assertEquals("AS=AS1 successfully added as route for DPC=1001", m3ua("m3ua route add AS1 1001"));
         assertEquals("AS=AS1 successfully added as route for DPC=1002", m3ua("m3ua route add AS1 1002 2000 3"));
+    }
+
+    /** The configuration names an association that no longer exists: the other ASPs still show. */
+    @Test
+    public void statsWorkWithoutTheAssociation() throws Exception {
+        sctp("sctp association create A1 CLIENT 198.51.100.10 2905 192.0.2.1 2905");
+        sctp("sctp association create A2 CLIENT 198.51.100.10 2906 192.0.2.1 2906");
+        m3ua("m3ua asp create ASP1 A1");
+        m3ua("m3ua asp create ASP2 A2");
+        m3ua.stop();
+        sctp("sctp association destroy A1");
+        m3ua.start();
+        assertEquals("ASP name=ASP1 sctpAssoc=A1 data-sent=0 data-received=0\nASP name=ASP2 sctpAssoc=A2 data-sent=0 data-received=0\n",
+                m3ua("m3ua asp stats"));
     }
 }

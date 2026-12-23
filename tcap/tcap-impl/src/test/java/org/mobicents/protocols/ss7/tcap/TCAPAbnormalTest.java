@@ -640,6 +640,8 @@ public class TCAPAbnormalTest extends SccpHarness {
             abort.setDialogPortion(rejectedAareWithEmptyAcn());
             return abort;
         });
+        // the AbnormalDialogue cause is ours, not a provider abort from the peer
+        assertEquals(0, tcapStack1.getCounters().getPAbortsReceived(PAbortCauseType.AbnormalDialogue));
     }
 
     /**

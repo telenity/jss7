@@ -132,6 +132,10 @@ public class TCAPStackImpl implements TCAPStack {
         return tcapProvider;
     }
 
+    public TcapCounters getCounters() {
+        return tcapProvider.counters;
+    }
+
     /* (non-Javadoc)
      * @see org.mobicents.protocols.ss7.tcap.api.TCAPStack#setDialogIdleTimeout(long)
      */

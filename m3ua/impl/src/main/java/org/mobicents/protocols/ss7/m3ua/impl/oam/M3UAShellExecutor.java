@@ -235,6 +235,21 @@ public class M3UAShellExecutor implements ShellExecutor {
         return sb.toString();
     }
 
+    private String showAspStats() {
+        List<AspFactory> aspfactories = this.m3uaManagement.getAspfactories();
+        if (aspfactories.isEmpty()) {
+            return M3UAOAMMessages.NO_ASP_DEFINED_YET;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (AspFactory asp : aspfactories) {
+            sb.append(M3UAOAMMessages.SHOW_ASP_NAME).append(asp.getName())
+                    .append(M3UAOAMMessages.SHOW_SCTP_ASSOC).append(((AspFactoryImpl) asp).getAssociationName())
+                    .append(" data-sent=").append(asp.getDataSent())
+                    .append(" data-received=").append(asp.getDataReceived()).append(M3UAOAMMessages.NEW_LINE);
+        }
+        return sb.toString();
+    }
+
     private String showRoutes() {
         Map<RouteKey, As[]> route = this.m3uaManagement.getRoute();
 
@@ -370,6 +385,9 @@ public class M3UAShellExecutor implements ShellExecutor {
 
                 } else if (raspCmd.equals("show")) {
                     return this.showAspFactories();
+
+                } else if (raspCmd.equals("stats")) {
+                    return this.showAspStats();
 
                 } else if (raspCmd.equals("start")) {
                     if (args.length < 4) {

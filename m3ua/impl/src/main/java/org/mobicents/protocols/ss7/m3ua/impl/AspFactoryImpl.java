@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
@@ -102,6 +103,9 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
     protected String name;
 
     protected boolean started = false;
+
+    private final LongAdder dataSent = new LongAdder();
+    private final LongAdder dataReceived = new LongAdder();
 
     protected Association association = null;
     protected String associationName = null;
@@ -299,6 +303,11 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
         return this.association;
     }
 
+    /** The configured name; known even when loading the configuration did not find the association. */
+    public String getAssociationName() {
+        return this.associationName;
+    }
+
     protected void setAssociation(Association association) {
         // Unset the listener to previous association
         if (this.association != null) {
@@ -347,9 +356,7 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
             case MessageClass.TRANSFER_MESSAGES:
                 switch (message.getMessageType()) {
                     case MessageType.PAYLOAD:
-                        if (m3UAManagementImpl.getStatisticsEnabled()) {
-                            m3UAManagementImpl.getCounterProviderImpl().updatePacketsPerAssRx(association.getName());
-                        }
+                        dataReceived.increment();
                         PayloadData payload = (PayloadData) message;
                         this.transferMessageHandler.handlePayload(payload);
                         break;
@@ -474,10 +481,6 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
 
             org.mobicents.protocols.api.PayloadData payloadData;
 
-            if (m3UAManagementImpl.getStatisticsEnabled()) {
-                updateTxStatistic(message);
-            }
-
             switch (message.getMessageClass()) {
                 case MessageClass.TRANSFER_MESSAGES:
                     PayloadData payload = (PayloadData) message;
@@ -497,6 +500,8 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
             }
 
             this.association.send(payloadData);
+            if (message.getMessageClass() == MessageClass.TRANSFER_MESSAGES)
+                dataSent.increment();
         } catch (Throwable e) {
             // a broken association fails every message: no stack trace per message
             logger.error(String.format("Error while trying to send PayloadData to SCTP layer. M3UAMessage=%s: %s", message, e));
@@ -832,17 +837,13 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
         }
     }
 
-    private void updateTxStatistic(M3UAMessage message) {
-        switch (message.getMessageClass()) {
-            case MessageClass.TRANSFER_MESSAGES:
-                switch (message.getMessageType()) {
-                    case MessageType.PAYLOAD:
-                        m3UAManagementImpl.getCounterProviderImpl().updatePacketsPerAssTx(association.getName());
-                        break;
-                }
-                break;
-        }
+    @Override
+    public long getDataSent() {
+        return dataSent.sum();
     }
 
-
+    @Override
+    public long getDataReceived() {
+        return dataReceived.sum();
+    }
 }

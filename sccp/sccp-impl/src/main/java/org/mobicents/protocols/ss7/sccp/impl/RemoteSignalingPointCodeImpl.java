@@ -22,6 +22,8 @@
 
 package org.mobicents.protocols.ss7.sccp.impl;
 
+import java.util.concurrent.atomic.LongAdder;
+
 import javolution.xml.XMLFormat;
 import javolution.xml.XMLSerializable;
 import javolution.xml.stream.XMLStreamException;
@@ -42,6 +44,9 @@ public class RemoteSignalingPointCodeImpl implements XMLSerializable, RemoteSign
     private int mask;
     private volatile boolean remoteSpcProhibited = true;
     private volatile boolean remoteSccpProhibited = true;
+    final LongAdder messagesSent = new LongAdder();
+    final LongAdder messagesFailed = new LongAdder();
+    final LongAdder noticesReceived = new LongAdder();
 
     public RemoteSignalingPointCodeImpl() {
     }
@@ -72,6 +77,21 @@ public class RemoteSignalingPointCodeImpl implements XMLSerializable, RemoteSign
 
     public boolean isRemoteSccpProhibited() {
         return remoteSccpProhibited;
+    }
+
+    @Override
+    public long getMessagesSent() {
+        return messagesSent.sum();
+    }
+
+    @Override
+    public long getMessagesFailed() {
+        return messagesFailed.sum();
+    }
+
+    @Override
+    public long getNoticesReceived() {
+        return noticesReceived.sum();
     }
 
     protected void setRemoteSpcProhibited(boolean remoteSpcProhibited) {

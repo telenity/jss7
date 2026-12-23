@@ -30,6 +30,7 @@ Recommended configuration order:
   - [Create SCTP Association](#create-sctp-association)
   - [Destroy SCTP Association](#destroy-sctp-association)
   - [Show SCTP Associations](#show-sctp-associations)
+  - [Show Association Counters](#show-association-counters)
 - [M3UA Management](#m3ua-management)
   - [Create AS](#create-as)
   - [Destroy AS](#destroy-as)
@@ -41,6 +42,7 @@ Recommended configuration order:
   - [Start ASP](#start-asp)
   - [Stop ASP](#stop-asp)
   - [Show ASP](#show-asp)
+  - [Show ASP Counters](#show-asp-counters)
   - [Add Route](#add-route)
   - [Remove Route](#remove-route)
   - [Show Routes](#show-routes)
@@ -55,6 +57,7 @@ Recommended configuration order:
   - [Long Message Rule Management](#long-message-rule-management)
   - [Concerned Signaling Point Code Management](#concerned-signaling-point-code-management)
   - [General Parameters](#general-parameters)
+  - [Show SCCP Counters](#show-sccp-counters)
 - [Example 1: Single Test Gateway](#example-1-single-test-gateway)
 - [Example 2: Dual Gateway to a Mated STP Pair](#example-2-dual-gateway-to-a-mated-stp-pair)
 
@@ -73,7 +76,7 @@ Recommended configuration order:
 | association create (client) | `sctp association create <assoc-name> CLIENT <peer-ip> <peer-port> <host-ip> <host-port> [<socket-type>]` |
 | association create (server) | `sctp association create <assoc-name> SERVER <server-name> <peer-ip> <peer-port> [<socket-type>]` |
 | association destroy | `sctp association destroy <assoc-name>` |
-| association show | `sctp association show` |
+| association show / stats | `sctp association show`, `sctp association stats` |
 | **M3UA** | |
 | as create | `m3ua as create <as-name> <functionality> [mode <SE or DE>] [ipspType <CLIENT or SERVER>] [rc <n>] [traffic-mode <mode>] [min-asp <n>] [network-appearance <n>]` |
 | as destroy | `m3ua as destroy <as-name>` |
@@ -81,7 +84,7 @@ Recommended configuration order:
 | as show | `m3ua as show` |
 | asp create | `m3ua asp create <asp-name> <sctp-association> [aspid <n>] [heartbeat <true or false>]` |
 | asp destroy / start / stop | `m3ua asp start <asp-name>` |
-| asp show | `m3ua asp show` |
+| asp show / stats | `m3ua asp show`, `m3ua asp stats` |
 | route add / remove | `m3ua route add <as-name> <dpc> [<opc> <si>]` |
 | route show | `m3ua route show` |
 | **SCCP** | |
@@ -90,7 +93,7 @@ Recommended configuration order:
 | dest create / modify | `sccp dest create <sap-id> <id> <first-dpc> <last-dpc> <first-sls> <last-sls> <sls-mask>` |
 | dest delete / show | `sccp dest delete <sap-id> <id>`, `sccp dest show <sap-id> [<id>]` |
 | rsp create / modify | `sccp rsp create <id> <remote-spc> <rspc-flag> <mask>` |
-| rsp delete / show | `sccp rsp delete <id>`, `sccp rsp show [<id>]` |
+| rsp delete / show / stats | `sccp rsp delete <id>`, `sccp rsp show [<id>]`, `sccp rsp stats [<id>]` |
 | rss create / modify | `sccp rss create <id> <remote-spc> <remote-ssn> <rss-flag> [prohibitedWhenSpcResuming]` |
 | rss delete / show | `sccp rss delete <id>`, `sccp rss show [<id>]` |
 | primary_add / backup_add create / modify | `sccp primary_add create <id> <ai> <pc> <ssn> <tt> <np> <nai> <digits>` |
@@ -102,6 +105,7 @@ Recommended configuration order:
 | csp create / modify | `sccp csp create <id> <spc>` |
 | csp delete / show | `sccp csp delete <id>`, `sccp csp show [<id>]` |
 | set / get | `sccp set <parameter-name> <parameter-value>`, `sccp get [<parameter-name>]` |
+| stats | `sccp stats` |
 
 *Optional arguments are in `[...]`; `destroy`, `start`, `stop`, `modify` and `remove` take the same arguments as the command shown on their row.*
 
@@ -255,6 +259,22 @@ sctp association show
 ```
 
 Lists every association with its type, name, started flag, peer and host addresses, and for `SERVER` associations the owning server. Returns `No Association defined yet` if none exist.
+
+### Show Association Counters
+
+```
+sctp association stats
+```
+
+Shows for every association whether it is up, how many times it went down (a deliberate stop included) and about how many bytes wait to be sent. The counters of all layers are described in [Chapter-Architecture.md](Chapter-Architecture.md#counters).
+
+> [!NOTE]
+> All `stats` commands show totals since the start, not rates, and there is no command to reset them. To see whether a value is rising, run the command twice and compare.
+
+```
+sctp association stats
+ASSOCIATION name=Assoc1 up=true down-count=1 pending-write-bytes=0
+```
 
 ---
 
@@ -431,6 +451,19 @@ m3ua asp show
 ```
 
 Lists every ASP with its association, aspid, heartbeat flag, started flag and the ASs it is assigned to. Returns `No ASP defined yet` if none exist.
+
+### Show ASP Counters
+
+```
+m3ua asp stats
+```
+
+Shows the M3UA DATA messages sent and received by every ASP.
+
+```
+m3ua asp stats
+ASP name=ASP1 sctpAssoc=Assoc1 data-sent=1200 data-received=1187
+```
 
 ### Add Route
 
@@ -702,6 +735,7 @@ sccp rsp create
 sccp rsp modify
 sccp rsp delete
 sccp rsp show
+sccp rsp stats
 ```
 
 #### Create Remote Signaling Point
@@ -743,6 +777,20 @@ Remote Signaling Pointcode successfully deleted
 
 ```
 sccp rsp show [<id>]
+```
+
+#### Show Remote Signaling Point Counters
+
+```
+sccp rsp stats [<id>]
+```
+
+Shows for every remote signaling point whether it is prohibited, the messages sent to it, the messages that failed, and the UDTS, XUDTS and LUDTS messages received from it.
+
+```
+sccp rsp stats
+key=1  rsp=6477 rsp-prohibited=false sent=1200 failed=0 notices-received=3
+key=2  rsp=6478 rsp-prohibited=true sent=640 failed=12 notices-received=0
 ```
 
 ### Remote Subsystem Management
@@ -1150,6 +1198,23 @@ If `<parameter-name>` is omitted, all parameters are listed.
 ```
 sccp get zMarginXudtMessage
 zMarginXudtMessage = 230
+```
+
+### Show SCCP Counters
+
+```
+sccp stats
+```
+
+Shows the counters of the whole SCCP stack: routing failures by cause, messages sent and received by type, reassembly failures and syntax errors. Causes and types with a zero count are left out.
+
+```
+sccp stats
+routing-failures NO_TRANSLATION_FOR_ADDRESS=4 MTP_FAILURE=12
+sent UDT=1840 UDTS=1
+received UDT=1822 UDTS=3
+reassembly-failures=0
+syntax-errors=0
 ```
 
 ---

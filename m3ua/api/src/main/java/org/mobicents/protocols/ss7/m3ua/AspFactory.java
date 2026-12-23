@@ -48,4 +48,13 @@ public interface AspFactory {
     public ASPIdentifier getAspid();
 
     public boolean isHeartBeatEnabled();
+
+    /**
+     * DATA messages sent through the association. Only grows, from the creation of this object on: a reader keeps its
+     * last reading and takes the difference, so there can be several readers.
+     */
+    long getDataSent();
+
+    /** DATA messages received through the association; see {@link #getDataSent()}. */
+    long getDataReceived();
 }

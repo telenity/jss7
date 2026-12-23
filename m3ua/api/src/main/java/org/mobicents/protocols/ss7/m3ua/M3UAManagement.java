@@ -111,12 +111,6 @@ public interface M3UAManagement {
 
     boolean isDaudAuditEnabled();
 
-    M3UACounterProvider getCounterProvider();
-
-    void setStatisticsEnabled(boolean val) throws Exception;
-
-    boolean getStatisticsEnabled();
-
     /**
      * Start M3UA stack
      *

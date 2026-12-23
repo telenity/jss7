@@ -96,6 +96,20 @@ public class SCTPShellExecutor implements ShellExecutor {
         return sb.toString();
     }
 
+    private String showAssociationStats() {
+        Map<String, Association> associations = this.sctpManagement.getAssociations();
+        if (associations.isEmpty()) {
+            return SCTPOAMMessages.NO_ASSOCIATION_DEFINED_YET;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Association asso : associations.values()) {
+            sb.append("ASSOCIATION name=").append(asso.getName()).append(" up=").append(asso.isUp())
+                    .append(" down-count=").append(asso.getDownCount())
+                    .append(" pending-write-bytes=").append(asso.getPendingWriteBytes()).append(M3UAOAMMessages.NEW_LINE);
+        }
+        return sb.toString();
+    }
+
     /** Optional socket-type argument: SCTP when absent, null when present but unknown. */
     private static IpChannelType parseSocketType(String[] args, int idx) {
         return args.length > idx ? IpChannelType.getInstance(args[idx]) : IpChannelType.SCTP;
@@ -282,6 +296,8 @@ public class SCTPShellExecutor implements ShellExecutor {
 
                 } else if (command.equals("show")) {
                     return this.showAssociations();
+                } else if (command.equals("stats")) {
+                    return this.showAssociationStats();
                 }
 
                 return M3UAOAMMessages.INVALID_COMMAND;

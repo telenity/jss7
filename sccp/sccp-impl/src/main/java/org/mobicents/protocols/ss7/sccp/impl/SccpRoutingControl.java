@@ -24,7 +24,10 @@ package org.mobicents.protocols.ss7.sccp.impl;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
@@ -199,11 +202,13 @@ public class SccpRoutingControl {
                     // nonsegmented data
                     Mtp3TransferPrimitive msg = factory.createMtp3TransferPrimitive(Mtp3._SI_SERVICE_SCCP, sap.getNi(), 0, sap.getOpc(), dpc, sls, erd.getSolidData());
                     mup.sendMessage(msg);
+                    this.sccpStackImpl.counters.sent(message.getType());
                 } else {
                     // segmented data
                     for (byte[] bf : erd.getSegementedData()) {
                         Mtp3TransferPrimitive msg = factory.createMtp3TransferPrimitive(Mtp3._SI_SERVICE_SCCP, sap.getNi(), 0, sap.getOpc(), dpc, sls, bf);
                         mup.sendMessage(msg);
+                        this.sccpStackImpl.counters.sent(message.getType());
                     }
                 }
                 return null;
@@ -251,6 +256,7 @@ public class SccpRoutingControl {
                     Mtp3TransferPrimitive msg = factory.createMtp3TransferPrimitive(Mtp3._SI_SERVICE_SCCP, sap.getNi(), 0,
                             sap.getOpc(), dpc, 0, erd.getSolidData());
                     mup.sendMessage(msg);
+                    this.sccpStackImpl.counters.sent(message.getType());
                 } else {
                     // segmented data - not possible for a management message
                     if (logger.isEnabledFor(Level.WARN)) {
@@ -357,6 +363,24 @@ public class SccpRoutingControl {
         return TranslationAddressCheckingResult.destinationAvailable;
     }
 
+    /** A message that found no address of its rule available counts once at each point code of these addresses. */
+    private void countFailed(SccpAddress primary, SccpAddress secondary, List<Integer> loadShareTable) {
+        Set<Integer> pointCodes = new HashSet<>();
+        pointCodes.add(primary.getSignalingPointCode());
+        if (secondary != null)
+            pointCodes.add(secondary.getSignalingPointCode());
+        for (Integer id : loadShareTable) {
+            SccpAddress address = this.sccpStackImpl.router.getBackupAddress(id);
+            if (address != null)
+                pointCodes.add(address.getSignalingPointCode());
+        }
+        for (Integer pointCode : pointCodes) {
+            RemoteSignalingPointCode remoteSpc = this.sccpStackImpl.getSccpResource().getRemoteSpcByPC(pointCode);
+            if (remoteSpc != null)
+                ((RemoteSignalingPointCodeImpl) remoteSpc).messagesFailed.increment();
+        }
+    }
+
     private void translationFunction(SccpAddressedMessageImpl msg) throws IOException {
 
         // checking for hop counter
@@ -415,6 +439,7 @@ public class SccpRoutingControl {
                 translationAddress = availableAddresses.get(id);
             } else {
                 // nothing available
+                this.countFailed(translationAddressPri, translationAddressSec, rule.getLoadShareTable());
                 this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
                 return;
             }
@@ -453,6 +478,7 @@ public class SccpRoutingControl {
         }
 
         if (resPri != TranslationAddressCheckingResult.destinationAvailable && resSec != TranslationAddressCheckingResult.destinationAvailable) {
+            this.countFailed(translationAddressPri, translationAddressSec, Collections.emptyList());
             switch (resPri) {
                 case destinationUnavailable_SubsystemFailure:
                     this.sendSccpError(msg, ReturnCauseValue.SUBSYSTEM_FAILURE);
@@ -610,7 +636,7 @@ public class SccpRoutingControl {
                 // DPC present but its not local pointcode. This message should be Tx to MTP
 
                 // Check if the DPC is not prohibited
-                RemoteSignalingPointCode remoteSpc = this.sccpStackImpl.getSccpResource().getRemoteSpcByPC(dpc);
+                RemoteSignalingPointCodeImpl remoteSpc = (RemoteSignalingPointCodeImpl) this.sccpStackImpl.getSccpResource().getRemoteSpcByPC(dpc);
                 if (remoteSpc == null) {
                     if (logger.isEnabledFor(Level.WARN)) {
                         logger.warn(String.format("Received SccpMessage=%s for routing but no Remote Signaling Pointcode = %d resource defined ", msg, dpc));
@@ -622,6 +648,7 @@ public class SccpRoutingControl {
                     if (logger.isEnabledFor(Level.WARN)) {
                         logger.warn(String.format("Received SccpMessage=%s for routing but Remote Signaling Pointcode = %d is prohibited", msg, dpc));
                     }
+                    remoteSpc.messagesFailed.increment();
                     this.sendSccpError(msg, ReturnCauseValue.MTP_FAILURE);
                     return;
                 }
@@ -640,6 +667,7 @@ public class SccpRoutingControl {
                                         calledPartyAddress.getSubsystemNumber()));
                             }
                             // Routing failed return error
+                            remoteSpc.messagesFailed.increment();
                             this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
                             return;
                         }
@@ -649,6 +677,7 @@ public class SccpRoutingControl {
                                 logger.warn(String.format("Routing of Sccp Message=%s failed as Remote SubSystem = %d is prohibited ", msg,
                                         calledPartyAddress.getSubsystemNumber()));
                             }
+                            remoteSpc.messagesFailed.increment();
                             this.sendSccpError(msg, ReturnCauseValue.SUBSYSTEM_FAILURE);
                             return;
                         }
@@ -658,7 +687,7 @@ public class SccpRoutingControl {
                     if (logger.isDebugEnabled()) {
                         logger.debug(String.format("Tx : SCCP Message=%s", msg));
                     }
-                    this.sendMessageToMtp(msg);
+                    this.sendMessageToMtp(msg, remoteSpc);
                 } else if (gt != null) {
 
                     // if the GT is present but no SSN or a zero SSN is present
@@ -672,7 +701,7 @@ public class SccpRoutingControl {
                     if (logger.isDebugEnabled()) {
                         logger.debug(String.format("Tx : SCCP Message=%s", msg));
                     }
-                    this.sendMessageToMtp(msg);
+                    this.sendMessageToMtp(msg, remoteSpc);
                 } else {
 
                     logger.error(String.format("Received SCCPMessage=%s for routing, but neither SSN nor GT present", msg));
@@ -720,7 +749,7 @@ public class SccpRoutingControl {
         }
     }
 
-    protected void sendMessageToMtp(SccpAddressedMessageImpl msg) throws IOException {
+    private void sendMessageToMtp(SccpAddressedMessageImpl msg, RemoteSignalingPointCodeImpl remoteSpc) throws IOException {
 
         msg.setOutgoingDpc(msg.getCalledPartyAddress().getSignalingPointCode());
 
@@ -728,13 +757,21 @@ public class SccpRoutingControl {
 //			msg.setSls(this.sccpStackImpl.newSls());
 //		}
 
-        ReturnCauseValue er = this.send(msg);
+        ReturnCauseValue er;
+        boolean sent = false;
+        try {
+            er = this.send(msg);
+            sent = er == null;
+        } finally {
+            (sent ? remoteSpc.messagesSent : remoteSpc.messagesFailed).increment();
+        }
         if (er != null) {
             this.sendSccpError(msg, er);
         }
     }
 
     protected void sendSccpError(SccpAddressedMessageImpl msg, ReturnCauseValue returnCauseInt) throws IOException {
+        this.sccpStackImpl.counters.routingFailure(returnCauseInt);
 
         // sending only if "ReturnMessageOnError" flag of the origin message
         if (!msg.getReturnMessageOnError())

@@ -38,13 +38,17 @@ import org.mobicents.protocols.ss7.sccp.Router;
 import org.mobicents.protocols.ss7.sccp.Rule;
 import org.mobicents.protocols.ss7.sccp.RuleType;
 import org.mobicents.protocols.ss7.sccp.SccpResource;
+import org.mobicents.protocols.ss7.sccp.impl.SccpCounters;
 import org.mobicents.protocols.ss7.sccp.impl.SccpStackImpl;
+import org.mobicents.protocols.ss7.sccp.message.SccpMessage;
 import org.mobicents.protocols.ss7.sccp.parameter.GlobalTitle;
+import org.mobicents.protocols.ss7.sccp.parameter.ReturnCauseValue;
 import org.mobicents.protocols.ss7.sccp.parameter.SccpAddress;
 import org.mobicents.ss7.management.console.ShellExecutor;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -117,6 +121,8 @@ public class SccpExecutor implements ShellExecutor {
                 return this.manageSet(options);
             } else if (firstOption.equals("get")) {
                 return this.manageGet(options);
+            } else if (firstOption.equals("stats")) {
+                return this.showStats();
             }
         } catch (Exception e) {
             logger.error("Error while executing command ", e);
@@ -220,6 +226,68 @@ public class SccpExecutor implements ShellExecutor {
         return SccpOAMMessage.INVALID_COMMAND;
     }
 
+    private String showStats() {
+        SccpCounters c = this.sccpStack.getCounters();
+        StringBuilder sb = new StringBuilder("routing-failures");
+        for (ReturnCauseValue cause : ReturnCauseValue.values())
+            appendNonZero(sb, cause.name(), c.getRoutingFailures(cause));
+        sb.append("\nsent");
+        for (int type = 0; type < 256; type++)
+            appendNonZero(sb, messageTypeName(type), c.getSent(type));
+        sb.append("\nreceived");
+        for (int type = 0; type < 256; type++)
+            appendNonZero(sb, messageTypeName(type), c.getReceived(type));
+        sb.append("\nreassembly-failures=").append(c.getReassemblyFailures());
+        sb.append("\nsyntax-errors=").append(c.getSyntaxErrors()).append("\n");
+        return sb.toString();
+    }
+
+    private static void appendNonZero(StringBuilder sb, String name, long value) {
+        if (value != 0)
+            sb.append(' ').append(name).append('=').append(value);
+    }
+
+    private static String messageTypeName(int type) {
+        switch (type) {
+            case SccpMessage.MESSAGE_TYPE_UDT:
+                return "UDT";
+            case SccpMessage.MESSAGE_TYPE_UDTS:
+                return "UDTS";
+            case SccpMessage.MESSAGE_TYPE_XUDT:
+                return "XUDT";
+            case SccpMessage.MESSAGE_TYPE_XUDTS:
+                return "XUDTS";
+            case SccpMessage.MESSAGE_TYPE_LUDT:
+                return "LUDT";
+            case SccpMessage.MESSAGE_TYPE_LUDTS:
+                return "LUDTS";
+            default:
+                return String.format("0x%02X", type);
+        }
+    }
+
+    private String showRspStats(String[] options) {
+        Map<Integer, RemoteSignalingPointCode> rsps = this.sccpResource.getRemoteSpcs();
+        if (options.length > 3) {
+            int id = Integer.parseInt(options[3]);
+            RemoteSignalingPointCode rsp = rsps.get(id);
+            rsps = rsp == null ? Collections.<Integer, RemoteSignalingPointCode>emptyMap() : Collections.singletonMap(id, rsp);
+        }
+        if (rsps.isEmpty())
+            return SccpOAMMessage.RSPC_DOESNT_EXIST;
+
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Integer, RemoteSignalingPointCode> e : rsps.entrySet()) {
+            RemoteSignalingPointCode rsp = e.getValue();
+            sb.append("key=").append(e.getKey()).append("  rsp=").append(rsp.getRemoteSpc())
+                    .append(" rsp-prohibited=").append(rsp.isRemoteSpcProhibited())
+                    .append(" sent=").append(rsp.getMessagesSent())
+                    .append(" failed=").append(rsp.getMessagesFailed())
+                    .append(" notices-received=").append(rsp.getNoticesReceived()).append("\n");
+        }
+        return sb.toString();
+    }
+
     private String manageRsp(String[] options) throws Exception {
         // Minimum 3 needed. Show
         if (options.length < 3) {
@@ -266,6 +334,9 @@ public class SccpExecutor implements ShellExecutor {
             int remoteSpcId = Integer.parseInt(options[3]);
             this.sccpResource.removeRemoteSpc(remoteSpcId);
             return SccpOAMMessage.RSPC_SUCCESSFULLY_DELETED;
+
+        } else if (command.equals("stats")) {
+            return this.showRspStats(options);
 
         } else if (command.equals("show")) {
             if (options.length == 4) {

@@ -848,6 +848,7 @@ public class DialogImpl implements Dialog {
                     msg.encode(aos);
                     this.provider.send(aos.toByteArray(), event.getReturnMessageOnError(), this.remoteAddress,
                             this.localAddress, this.seqControl, this.protocolClass);
+                    this.provider.counters.userAbortSent();
 
                     this.getScheduledComponentList().clear();
                 } catch (Exception e) {
@@ -859,6 +860,7 @@ public class DialogImpl implements Dialog {
                     release();
                 }
             } else if (this.state == TRPseudoState.InitialSent) {
+                this.provider.counters.userAbortSent();
                 release();
             }
         } finally {
@@ -1368,7 +1370,8 @@ public class DialogImpl implements Dialog {
         }
     }
 
-    protected void processAbort(TCAbortMessage msg, SccpAddress localAddress2, SccpAddress remoteAddress2) {
+    /** @param fromPeer false for an abort made up locally for a malformed message: not counted as received */
+    protected void processAbort(TCAbortMessage msg, SccpAddress localAddress2, SccpAddress remoteAddress2, boolean fromPeer) {
 
         try {
             this.dialogLock.lock();
@@ -1419,8 +1422,11 @@ public class DialogImpl implements Dialog {
                 }
 
                 if (type != null) {
+                    if (fromPeer)
+                        this.provider.counters.pAbortReceived(type);
                     deliverPAbort(type);
                 } else {
+                    this.provider.counters.userAbortReceived();
                     TCUserAbortIndicationImpl tcUAbortIndication = (TCUserAbortIndicationImpl) ((DialogPrimitiveFactoryImpl) this.provider
                             .getDialogPrimitiveFactory()).createUAbortIndication(this);
                     if (IsAareApdu)
@@ -1753,6 +1759,7 @@ public class DialogImpl implements Dialog {
             if (idleTimerActionTaken) {
                 startIdleTimer();
             } else {
+                provider.counters.dialogTimeout();
                 sendAbnormalDialog(PAbortCauseType.ResourceLimitation);
             }
 

@@ -82,6 +82,8 @@ Parameters are built with `Parameter` objects or by encoding an ASN.1 structure 
 
 Defaults are read from the stack after `start()`; check `TCAPStackImpl` if you rely on an exact value.
 
+`TCAPStackImpl.getCounters()` counts dialogs, aborts by cause and timeouts, see [Chapter-Architecture.md](Chapter-Architecture.md#counters), section *Counters*.
+
 ## Client example
 
 Opens a dialog to subsystem 8 at point code 2, sends one invoke with operation code 12 in a TC-BEGIN, and ends the dialog when the peer continues.

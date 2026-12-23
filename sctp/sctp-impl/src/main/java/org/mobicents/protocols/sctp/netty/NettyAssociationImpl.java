@@ -42,6 +42,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import javolution.xml.XMLFormat;
 import javolution.xml.stream.XMLStreamException;
@@ -102,8 +103,10 @@ public class NettyAssociationImpl implements Association {
     private final AtomicBoolean started = new AtomicBoolean(false);
     // Is the Association up (connection is established)
     protected final AtomicBoolean up = new AtomicBoolean(false);
+    private final AtomicLong downCount = new AtomicLong();
 
-    private NettySctpChannelInboundHandlerAdapter channelHandler;
+    // written under this object's lock, read without it by send() and getPendingWriteBytes()
+    private volatile NettySctpChannelInboundHandlerAdapter channelHandler;
 
     /**
      * If association can't start it tries to send INIT to the secondary peer address.
@@ -314,6 +317,17 @@ public class NettyAssociationImpl implements Association {
         }
     }
 
+    @Override
+    public long getDownCount() {
+        return downCount.get();
+    }
+
+    @Override
+    public long getPendingWriteBytes() {
+        NettySctpChannelInboundHandlerAdapter handler = this.channelHandler;
+        return handler == null ? 0 : handler.pendingWriteBytes();
+    }
+
     private NettySctpChannelInboundHandlerAdapter checkSocketIsOpen() throws Exception {
         NettySctpChannelInboundHandlerAdapter handler = this.channelHandler;
         if (!started.get() || handler == null)
@@ -497,6 +511,7 @@ public class NettyAssociationImpl implements Association {
             logger.debug("Association: " + this + " has been already marked DOWN");
             return;
         }
+        downCount.incrementAndGet();
 
         for (ManagementEventListener lstr : this.management.getManagementEventListeners()) {
             try {

@@ -53,6 +53,7 @@ import org.mobicents.protocols.ss7.tcap.api.DialogPrimitiveFactory;
 import org.mobicents.protocols.ss7.tcap.api.TCAPException;
 import org.mobicents.protocols.ss7.tcap.api.TCAPProvider;
 import org.mobicents.protocols.ss7.tcap.api.TCListener;
+import org.mobicents.protocols.ss7.tcap.api.tc.component.InvokeClass;
 import org.mobicents.protocols.ss7.tcap.api.tc.dialog.Dialog;
 import org.mobicents.protocols.ss7.tcap.api.tc.dialog.TRPseudoState;
 import org.mobicents.protocols.ss7.tcap.asn.ApplicationContextName;
@@ -105,6 +106,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
     private transient MessageFactory messageFactory;
 
     private transient TCAPStackImpl stack;
+    final TcapCounters counters = new TcapCounters();
 
     private transient ConcurrentMap<Long, DialogImpl> dialogs = new ConcurrentHashMap<>();
     // free dialog ids, FIFO (a released id is reused last): a primitive ring, not ~1M boxed Longs in the old generation;
@@ -277,6 +279,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                     this.ssn, returnMessageOnError, null, null);
         }
         sccpProvider.send(msg);
+        this.counters.sent(data[0]);
     }
 
     public int getMaxUserDataLength(SccpAddress calledPartyAddress, SccpAddress callingPartyAddress) {
@@ -428,6 +431,8 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
     }
 
     public void operationTimedOut(InvokeImpl tcInvokeRequestImpl) {
+        if (tcInvokeRequestImpl.getInvokeClass() == InvokeClass.Class1)
+            this.counters.invokeTimeout();
         try {
             for (TCListener lst : this.tcListeners) {
                 lst.onInvokeTimeout(tcInvokeRequestImpl);
@@ -498,6 +503,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
         try {
             msg.encode(aos);
             this.send(aos.toByteArray(), false, remoteAddress, localAddress, seqControl, protocolClass);
+            this.counters.pAbortSent(pAbortCause);
         } catch (Exception e) {
             if (logger.isEnabledFor(Level.ERROR)) {
                 logger.error("Failed to send message: ", e);
@@ -562,6 +568,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
 
             // this should have TC message tag :)
             int tag = ais.readTag();
+            this.counters.received(data[0]);
 
             if (ais.getTagClass() != Tag.CLASS_APPLICATION) {
                 unrecognizedPackageType(message, localAddress, remoteAddress, ais, tag);
@@ -696,6 +703,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
 
                 case TCAbortMessage._TAG:
                     TCAbortMessage tub = TcapFactory.createTCAbortMessage();
+                    boolean malformedAbort = false;
                     try {
                         tub.decode(ais);
                     } catch (ParseException e) {
@@ -707,6 +715,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                         if (dtid == null || dtid.length != 4)
                             return;
                         tub.setPAbortCause(PAbortCauseType.AbnormalDialogue);
+                        malformedAbort = true;
                     }
 
                     dialogId = Utils.decodeTransactionId(tub.getDestinationTransactionId());
@@ -714,7 +723,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                     if (di == null) {
                         logger.warn("TC-ABORT: No dialog/transaction for id: " + dialogId);
                     } else {
-                        di.processAbort(tub, localAddress, remoteAddress);
+                        di.processAbort(tub, localAddress, remoteAddress, !malformedAbort);
                     }
                     break;
 
@@ -753,7 +762,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
         TCAbortMessage abort = TcapFactory.createTCAbortMessage();
         abort.setDestinationTransactionId(dtid);
         abort.setPAbortCause(cause);
-        di.processAbort(abort, localAddress, remoteAddress);
+        di.processAbort(abort, localAddress, remoteAddress, false);
     }
 
     private void unrecognizedPackageType(SccpDataMessage message, SccpAddress localAddress, SccpAddress remoteAddress, AsnInputStream ais, int tag)

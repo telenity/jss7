@@ -150,6 +150,21 @@ public interface Association {
     public void send(PayloadData payloadData) throws Exception;
 
     /**
+     * How many times this association went from up to down, a deliberate stop included. Only grows.
+     */
+    default long getDownCount() {
+        return 0;
+    }
+
+    /**
+     * Estimated bytes accepted by {@link #send} and not yet handed to the operating system (its socket buffer is not
+     * included), with a fixed overhead for each message (96 bytes by default); 0 while down. A value that stays high means the peer or the network does not keep up.
+     */
+    default long getPendingWriteBytes() {
+        return 0;
+    }
+
+    /**
      * Return ByteBufAllocator if the underlying Channel is netty or null if not
      *
      * @return

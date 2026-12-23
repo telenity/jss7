@@ -136,6 +136,8 @@ sccp rule create 4 K 16 0 0 0 1 4 * Solitary 4
 
 Message type (UDT, XUDT or LUDT) is chosen by the stack from the long message rules (`sccp lmr`) and the data length; segmentation and reassembly are transparent to the user.
 
+`SccpStackImpl.getCounters()` tells how many messages failed and why (no matching rule, subsystem or destination not available, reassembly, malformed input), and each remote signaling point has its own sent, failed and returned counts, see [Chapter-Architecture.md](Chapter-Architecture.md#counters), section *Counters*.
+
 ### SCCP user example
 
 A listener on subsystem 8 that echoes an answer to every received message:

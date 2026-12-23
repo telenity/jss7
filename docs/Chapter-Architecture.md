@@ -9,6 +9,7 @@ jSS7 is a Java implementation of the SS7 protocol stack above the transport laye
 - [Wiring the stack](#wiring-the-stack)
 - [Management](#management)
 - [Persistence](#persistence)
+- [Counters](#counters)
 - [Performance and tuning](#performance-and-tuning)
 - [Building](#building)
 
@@ -121,6 +122,71 @@ Each management object writes its configuration as an XML file in its persist di
 | `SccpStackImpl` resources | `sccpresource.xml` | `sccpresource.persist.dir` |
 
 If `setPersistDir` is not called, each component reads its own system property from the table and falls back to `user.dir`.
+
+## Counters
+
+Each layer keeps a small set of counters for traffic and for the reasons traffic fails. They are always on; there is nothing to configure or start. Except for `getPendingWriteBytes()`, which is a current level, every value only grows from the creation of its object on and is never reset. A reader keeps its last reading and takes the difference, so several readers can work at different intervals. Values are kept in memory only: a process restart starts them from zero.
+
+The stack only counts. Sampling, storing and exporting the values is left to the host application. The SCTP, M3UA and SCCP counters can also be read from the shell with `sctp association stats`, `m3ua asp stats`, `sccp stats` and `sccp rsp stats`, see [Chapter-Shell.md](Chapter-Shell.md#show-association-counters). There is no shell command for TCAP.
+
+```java
+AspFactory asp = m3ua.getAspfactories().get(0);
+long dataSent = asp.getDataSent();
+long downs = asp.getAssociation().getDownCount();
+
+SccpCounters sccpCounters = sccp.getCounters();
+long noRule = sccpCounters.getRoutingFailures(ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS);
+long udtsSent = sccpCounters.getSent(SccpMessage.MESSAGE_TYPE_UDTS);
+
+TcapCounters tcapCounters = tcap.getCounters();
+long outgoingDialogs = tcapCounters.getSent(0x62);         // TC-BEGIN
+long unknownTid = tcapCounters.getPAbortsReceived(PAbortCauseType.UnrecognizedTxID);
+```
+
+The last column gives the ITU-T Q.752 (06/97) measurement a counter corresponds to. The set is a selection, not a full Q.752 implementation, and Q.752 details such as the failure cause per destination and the report of the first event are not provided.
+
+**SCTP and M3UA**, per association:
+
+| Counter | Counts | Q.752 |
+|---------|--------|-------|
+| `AspFactory.getDataSent()`, `getDataReceived()` | M3UA DATA messages; management and heartbeat messages are not included | - |
+| `Association.getDownCount()` | Changes from up to down, a deliberate stop included | - |
+| `Association.getPendingWriteBytes()` | Estimated bytes accepted for sending and not yet handed to the operating system, whose socket buffer is not included. A fixed overhead for each message (96 bytes by default) is part of it. 0 while down. A value that stays high means the peer or the network does not keep up. | - |
+
+**SCCP**, per stack, `SccpStackImpl.getCounters()`:
+
+| Counter | Counts | Q.752 |
+|---------|--------|-------|
+| `getRoutingFailures(cause)` | Messages that could not be routed or delivered, by return cause, whether or not they asked for their return. A local SSN without a listener is `SUBSYSTEM_FAILURE`. | 7.1 to 7.7, 7.9, 7.13 |
+| `getSyntaxErrors()` | Received messages that could not be decoded, unknown message types included | 7.8 |
+| `getReassemblyFailures()` | Reassembly timer expiries, and segments that are out of sequence, a repeated first segment, or without a reassembly in progress | 7.10, 7.11 |
+| `getSent(type)`, `getReceived(type)` | Messages exchanged with MTP by message type; each segment counts | 9 bis.1 to 9 bis.4, 9 bis.13 to 9 bis.20 |
+
+> [!NOTE]
+> One lost segment can count as more than one reassembly failure, because the segments after it find no reassembly in progress. A timer expiry or an out-of-sequence segment also adds to `getRoutingFailures(ERR_IN_MSG_TRANSPORT)`, so do not add the two counters up.
+
+**SCCP**, per remote signaling point (`sccp rsp`), `SccpResource.getRemoteSpcs()`:
+
+| Counter | Counts | Q.752 |
+|---------|--------|-------|
+| `getMessagesSent()` | Messages handed to MTP for this point code. A segmented message counts once; SCCP management messages do not count. | - |
+| `getMessagesFailed()` | Messages for this point code that were dropped or returned, because it or its subsystem was not available or sending failed. The cause is only in `getRoutingFailures(cause)`; when MTP refuses the message with an exception, for example because M3UA has no AS for the route, no cause is counted. | - |
+| `getNoticesReceived()` | UDTS, XUDTS and LUDTS messages received from this point code; each segment counts | - |
+
+With a mated STP pair these show which STP has the problem. When one STP returns the traffic, its `getNoticesReceived()` rises. When one STP is lost and the rule has the other as a second address, the traffic moves there: the lost one is prohibited (`isRemoteSpcProhibited()`) and its `getMessagesSent()` stops rising, but nothing has failed. `getMessagesFailed()` rises when there is no other address or sending fails; a message that finds no address of its rule available counts once at each of their point codes. A message without a matching rule has no point code and is only in `getRoutingFailures(cause)`. When the STP translates the global title, the final destination is not visible here: only the STP is.
+
+**TCAP**, per stack (one local subsystem), `TCAPStackImpl.getCounters()`:
+
+| Counter | Counts | Q.752 |
+|---------|--------|-------|
+| `getSent(octet)`, `getReceived(octet)` | TCAP messages by type, the first octet: `0x61` UNI, `0x62` BEGIN, `0x64` END, `0x65` CONTINUE, `0x67` ABORT. BEGIN gives the outgoing and incoming dialogs. Received malformed messages are included. | 13.1, 13.2 |
+| `getPAbortsSent(cause)` | ABORT messages sent with a P-Abort cause. The one that ends a timed out dialog has none, see `getDialogTimeouts()`. | 14.4 |
+| `getPAbortsReceived(cause)` | Provider aborts received for an open dialog, by the cause the TC user gets. `AbnormalDialogue`, `NoCommonDialoguePortion` and `NoReasonGiven` are derived from the dialogue portion. | 14.1, 14.10 |
+| `getUserAbortsSent()`, `getUserAbortsReceived()` | Dialogs aborted by the local or the remote TC user. The sent count includes dialogs the peer has not answered yet, for which no ABORT is required. It excludes failed attempts to send an ABORT. | - |
+| `getInvokeTimeouts()` | Class 1 invokes that got no answer in time; for the other classes no answer is a normal outcome | 14.7 |
+| `getDialogTimeouts()` | Dialogs ended by the dialog idle timer; not counted when the application extends the dialog with `keepAlive()`, or ends or aborts it itself in `onDialogTimeout` | - |
+
+Q.752 asks for 5-minute intervals for most of the traffic and TC measurements above and 30-minute intervals for network planning. For the SCCP failures it uses "first and interval": the first event is reported at once, the later ones only as a count at the end of the interval. Sampling every 5 minutes covers these; longer periods are sums of the samples.
 
 ## Performance and tuning
 

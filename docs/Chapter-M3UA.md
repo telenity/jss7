@@ -108,6 +108,8 @@ Any drop of the SCTP association takes both ASP machines to `DOWN` immediately.
 
 With `heartbeat true` on `m3ua asp create`, the ASP sends a BEAT message whenever no M3UA traffic has been seen for the heartbeat interval (5 seconds by default, `setHeartbeatTime`). After more than two consecutive BEATs without a BEAT ACK the association is closed and reopened, and the ASP re-runs the Up / Active handshake.
 
+How often an association went down, how much it carries and how much waits to be sent can be read from its counters, see [Chapter-Architecture.md](Chapter-Architecture.md#counters), section *Counters*.
+
 ## Not supported
 
 - **Routing Key Management** (REG REQ / DEREG REQ): received messages are answered with an error and logged. Routes must be provisioned statically.

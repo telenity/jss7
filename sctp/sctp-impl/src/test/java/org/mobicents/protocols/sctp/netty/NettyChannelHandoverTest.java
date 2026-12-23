@@ -18,6 +18,7 @@ import org.mobicents.protocols.api.PayloadData;
 
 import com.sun.nio.sctp.AssociationChangeNotification;
 
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
@@ -119,6 +120,25 @@ public class NettyChannelHandoverTest {
 
         assertFalse(association.isUp());
         assertEquals("[up 16/16, lost, down]", events.toString());
+        assertEquals("the loss counts once", 1, association.getDownCount());
+    }
+
+    @Test
+    public void pendingWriteBytesSeesUnflushedData() throws Exception {
+        NettyAssociationImpl association = (NettyAssociationImpl) management.addAssociation("127.0.0.1", 12359,
+                "127.0.0.1", 12360, "client-assoc");
+        assertEquals(0, association.getPendingWriteBytes());
+        NettySctpClientHandler handler = new NettySctpClientHandler(association);
+        EmbeddedChannel channel = new EmbeddedChannel();
+        handler.channel = channel;
+        association.setChannelHandler(handler);
+
+        channel.write(Unpooled.wrappedBuffer(new byte[1000]));
+        assertTrue(association.getPendingWriteBytes() >= 1000); // netty adds its per-entry overhead
+        channel.flush();
+        assertEquals(0, association.getPendingWriteBytes());
+        channel.finishAndReleaseAll();
+        assertEquals("closed channel", 0, association.getPendingWriteBytes());
     }
 
     private static NettySctpServerHandler handler(NettyServerImpl server, NettyAssociationImpl association) {

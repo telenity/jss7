@@ -57,6 +57,7 @@ import org.mobicents.protocols.ss7.sccp.impl.message.MessageFactoryImpl;
 import org.mobicents.protocols.ss7.sccp.impl.message.SccpAddressedMessageImpl;
 import org.mobicents.protocols.ss7.sccp.impl.message.SccpDataMessageImpl;
 import org.mobicents.protocols.ss7.sccp.impl.message.SccpMessageImpl;
+import org.mobicents.protocols.ss7.sccp.impl.message.SccpNoticeMessageImpl;
 import org.mobicents.protocols.ss7.sccp.impl.message.SccpSegmentableMessageImpl;
 import org.mobicents.protocols.ss7.sccp.impl.parameter.SccpAddressCodec;
 import org.mobicents.protocols.ss7.sccp.impl.parameter.SegmentationImpl;
@@ -112,6 +113,7 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
     protected MessageFactoryImpl messageFactory;
 
     protected SccpManagement sccpManagement;
+    final SccpCounters counters = new SccpCounters();
     private volatile SccpManagementObserver managementObserver;
     protected SccpRoutingControl sccpRoutingControl;
 
@@ -169,6 +171,10 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
 
     public SccpManagement getSccpManagement() {
         return sccpManagement;
+    }
+
+    public SccpCounters getCounters() {
+        return counters;
     }
 
     /** One observer at a time; null removes it. See {@link SccpManagementObserver}. */
@@ -723,7 +729,13 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
                 // same as the former DataInputStream.readUnsignedByte() on an empty payload
                 throw new EOFException();
             }
+            this.counters.received(mt);
             msg = ((MessageFactoryImpl) sccpProvider.getMessageFactory()).createMessage(mt, mtp3Msg.getOpc(), mtp3Msg.getDpc(), mtp3Msg.getSls(), bais);
+            if (msg instanceof SccpNoticeMessageImpl) {
+                RemoteSignalingPointCode remoteSpc = this.sccpResource.getRemoteSpcByPC(mtp3Msg.getOpc());
+                if (remoteSpc != null)
+                    ((RemoteSignalingPointCodeImpl) remoteSpc).noticesReceived.increment();
+            }
 
             if (logger.isDebugEnabled()) {
                 logger.debug(String.format("Rx : SCCP message from MTP %s", msg));
@@ -748,7 +760,8 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
                             sgmMsg.setReceivedFirstSegment();
                             MessageReassemblyProcess msp = new MessageReassemblyProcess(segm.getSegmentationLocalRef(), sgmMsg.getCallingPartyAddress());
                             synchronized (this.reassemblyCache) {
-                                this.reassemblyCache.put(msp, sgmMsg);
+                                if (this.reassemblyCache.put(msp, sgmMsg) != null)
+                                    this.counters.reassemblyFailure(); // a repeated first segment
                             }
                             sgmMsg.setMessageReassemblyProcess(msp);
                             msp.startTimer();
@@ -763,6 +776,7 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
                             }
                             if (sgmMsgFst == null) {
                                 // previous segments cache is not found - discard a segment
+                                this.counters.reassemblyFailure();
                                 if (logger.isEnabledFor(Level.WARN)) {
                                     logger.warn(String.format("Reassembly failed: non-first segment received before first segment. SccpMessageSegment=%s", msg));
                                 }
@@ -770,6 +784,7 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
                             }
                             if (sgmMsgFst.getRemainingSegments() - 1 != segm.getRemainingSegments()) {
                                 // segments bad order
+                                this.counters.reassemblyFailure();
                                 synchronized (this.reassemblyCache) {
                                     this.reassemblyCache.remove(msp);
                                     MessageReassemblyProcess mspMain = sgmMsgFst.getMessageReassemblyProcess();
@@ -825,11 +840,15 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
             } else {
                 // TODO: implement non-addresses message processing (these are
                 // connected-oriented messages in the connected phase)
+                if (msg == null)
+                    this.counters.syntaxError(); // unknown message type
                 logger.warn(String
                         .format("Rx SCCP message which is not instance of SccpAddressedMessage or SccpSegmentableMessage. Will be dropped. Message=%s",
                                 msg));
             }
         } catch (IOException e) {
+            if (msg == null)
+                this.counters.syntaxError(); // not decoded; an IOException after decoding is a sending error
             // Malformed input from the network: one line per message, no stack trace, so it cannot flood the log.
             logger.warn(String.format("Dropped malformed SCCP message from opc=%d: %s", mtp3Msg.getOpc(), e));
         } catch (RuntimeException e) {
@@ -890,6 +909,7 @@ public class SccpStackImpl implements SccpStack, Mtp3UserPartListener {
 
                 msg.cancelSegmentation();
             }
+            counters.reassemblyFailure();
 
             try {
                 // Q.714 4.1.1.2.3.2: T(reass) expiry is an error in message transport
