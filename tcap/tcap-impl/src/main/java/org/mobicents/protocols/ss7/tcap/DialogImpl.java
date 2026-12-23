@@ -497,9 +497,7 @@ public class DialogImpl implements Dialog {
             } catch (Throwable e) {
                 // FIXME: prepareComponents() may have moved invokes into operationsSent before send failed.
                 release();
-                if (logger.isEnabledFor(Level.ERROR)) {
-                    logger.error("Failed to send message: ", e);
-                }
+                TCAPProviderImpl.logSendFailure(logger, e);
                 throw new TCAPSendException("Failed to send TC-Begin message: " + e.getMessage(), e);
             }
 
@@ -569,9 +567,7 @@ public class DialogImpl implements Dialog {
                     this.setState(TRPseudoState.Active);
                 } catch (Exception e) {
                     // FIXME: prepareComponents() may have moved invokes into operationsSent before send failed.
-                    if (logger.isEnabledFor(Level.ERROR)) {
-                        logger.error("Failed to send message: ", e);
-                    }
+                    TCAPProviderImpl.logSendFailure(logger, e);
                     throw new TCAPSendException("Failed to send TC-Continue message: " + e.getMessage(), e);
                 }
 
@@ -597,9 +593,7 @@ public class DialogImpl implements Dialog {
                             this.localAddress, this.seqControl, this.protocolClass);
                 } catch (Exception e) {
                     // FIXME: prepareComponents() may have moved invokes into operationsSent before send failed.
-                    if (logger.isEnabledFor(Level.ERROR)) {
-                        logger.error("Failed to send message: ", e);
-                    }
+                    TCAPProviderImpl.logSendFailure(logger, e);
                     throw new TCAPSendException("Failed to send TC-Continue message: " + e.getMessage(), e);
                 }
             } else {
@@ -713,9 +707,7 @@ public class DialogImpl implements Dialog {
             } catch (Exception e) {
                 // FIXME: prepareComponents() may have moved invokes into operationsSent before send failed.
                 this.idleTimerActionTaken = false; // in onDialogTimeout: the peer was not told, it gets the P-ABORT
-                if (logger.isEnabledFor(Level.ERROR)) {
-                    logger.error("Failed to send message: ", e);
-                }
+                TCAPProviderImpl.logSendFailure(logger, e);
                 throw new TCAPSendException("Failed to send TC-End message: " + e.getMessage(), e);
             } finally {
                 // Existing behavior releases the dialog after TC-END encode/send attempt.
@@ -770,9 +762,7 @@ public class DialogImpl implements Dialog {
                         this.localAddress, this.seqControl, this.protocolClass);
                 this.getScheduledComponentList().clear();
             } catch (Exception e) {
-                if (logger.isEnabledFor(Level.ERROR)) {
-                    logger.error("Failed to send message: ", e);
-                }
+                TCAPProviderImpl.logSendFailure(logger, e);
                 throw new TCAPSendException("Failed to send TC-Uni message: " + e.getMessage(), e);
             } finally {
                 release();
@@ -855,9 +845,7 @@ public class DialogImpl implements Dialog {
                     this.getScheduledComponentList().clear();
                 } catch (Exception e) {
                     this.idleTimerActionTaken = false; // in onDialogTimeout: the peer was not told, it gets the P-ABORT
-                    if (logger.isEnabledFor(Level.ERROR)) {
-                        logger.error("Failed to send message: ", e);
-                    }
+                    TCAPProviderImpl.logSendFailure(logger, e);
                     throw new TCAPSendException("Failed to send TC-U-Abort message: " + e.getMessage(), e);
                 } finally {
                     release();
@@ -1509,9 +1497,7 @@ public class DialogImpl implements Dialog {
                         this.provider.send(aos.toByteArray(), false, this.remoteAddress,
                                 this.localAddress, this.seqControl, this.protocolClass);
                     } catch (Exception e) {
-                        if (logger.isEnabledFor(Level.ERROR)) {
-                            logger.error("Failed to send message: ", e);
-                        }
+                        TCAPProviderImpl.logSendFailure(logger, e);
                     }
                 }
 

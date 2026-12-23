@@ -282,6 +282,14 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
         this.counters.sent(data[0]);
     }
 
+    /** An IOException is a link or a route that is down and fails every message: no stack trace per message. */
+    static void logSendFailure(Logger logger, Throwable e) {
+        if (e instanceof IOException)
+            logger.error("Failed to send message: " + e);
+        else
+            logger.error("Failed to send message: ", e);
+    }
+
     public int getMaxUserDataLength(SccpAddress calledPartyAddress, SccpAddress callingPartyAddress) {
         return this.sccpProvider.getMaxUserDataLength(calledPartyAddress, callingPartyAddress);
     }
@@ -505,9 +513,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
             this.send(aos.toByteArray(), false, remoteAddress, localAddress, seqControl, protocolClass);
             this.counters.pAbortSent(pAbortCause);
         } catch (Exception e) {
-            if (logger.isEnabledFor(Level.ERROR)) {
-                logger.error("Failed to send message: ", e);
-            }
+            logSendFailure(logger, e);
         }
     }
 
@@ -538,9 +544,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
             msg.encode(aos);
             this.send(aos.toByteArray(), false, remoteAddress, localAddress, seqControl, protocolClass);
         } catch (Exception e) {
-            if (logger.isEnabledFor(Level.ERROR)) {
-                logger.error("Failed to send message: ", e);
-            }
+            logSendFailure(logger, e);
         }
     }
 
@@ -583,7 +587,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                     try {
                         tcm = TcapFactory.createTCContinueMessage(ais);
                     } catch (ParseException e) {
-                        logger.error("ParseException when parsing TCContinueMessage: ", e);
+                        logger.error("ParseException when parsing TCContinueMessage from " + remoteAddress + ": " + e.getMessage());
 
                         // parsing OriginatingTransactionId
                         ais = new AsnInputStream(data);
@@ -627,7 +631,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                     try {
                         tcb = TcapFactory.createTCBeginMessage(ais);
                     } catch (ParseException e) {
-                        logger.error("ParseException when parsing TCBeginMessage: ", e);
+                        logger.error("ParseException when parsing TCBeginMessage from " + remoteAddress + ": " + e.getMessage());
 
                         // parsing OriginatingTransactionId
                         ais = new AsnInputStream(data);
@@ -682,7 +686,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                     try {
                         teb.decode(ais);
                     } catch (ParseException e) {
-                        logger.error("ParseException when parsing TCEndMessage: ", e);
+                        logger.error("ParseException when parsing TCEndMessage from " + remoteAddress + ": " + e.getMessage());
                         // Q.774 3.3.4 / Table 7 (END, DTID assigned): discard, return to idle, advise the user; nothing to the peer.
                         // The DTID is read before the bad part
                         PAbortCauseType cause = e.getPAbortCauseType();
@@ -707,7 +711,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                     try {
                         tub.decode(ais);
                     } catch (ParseException e) {
-                        logger.error("ParseException when parsing TCAbortMessage: ", e);
+                        logger.error("ParseException when parsing TCAbortMessage from " + remoteAddress + ": " + e.getMessage());
                         // Q.774 Table 7 (ABORT, DTID assigned): discard, return to idle, advise the user; cause per 3.2.2.1. Drops the bad dialogue portion
                         // only a full 4-octet DTID (our OTID length) is trusted after a parse error; any other is ignored as
                         // before. A parsable ABORT, like END and CONTINUE, still looks up a shorter DTID zero-padded
@@ -732,7 +736,7 @@ public class TCAPProviderImpl implements TCAPProvider, SccpListener {
                     try {
                         tcuni = TcapFactory.createTCUniMessage(ais);
                     } catch (ParseException e) {
-                        logger.error("ParseException when parsing TCUniMessage: ", e);
+                        logger.error("ParseException when parsing TCUniMessage from " + remoteAddress + ": " + e.getMessage());
                         return;
                     }
 
