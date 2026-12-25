@@ -151,6 +151,24 @@ public class ParameterTest {
         assertTrue("Data mismatch", isDataCorrect);
     }
 
+    /** The octets on the wire, with every padding length. */
+    @Test
+    public void testProtocolDataWrite() {
+        for (int len = 0; len <= 4; len++) {
+            byte[] userData = Arrays.copyOf(new byte[]{(byte) 0x81, 2, 3, 4}, len);
+            ProtocolDataImpl p = (ProtocolDataImpl) factory.createProtocolData(0x01020384, 0x05060788, 3, 2, 1, 15, userData);
+            byte[] expected = Arrays.copyOf(new byte[]{2, 0x10, 0, (byte) (16 + len), 1, 2, 3, (byte) 0x84, 5, 6, 7, (byte) 0x88,
+                    3, 2, 1, 15}, 16 + (len + 3) / 4 * 4);
+            System.arraycopy(userData, 0, expected, 16, len);
+
+            ByteBuf buffer = Unpooled.buffer();
+            p.write(buffer);
+            byte[] written = new byte[buffer.readableBytes()];
+            buffer.readBytes(written);
+            assertTrue("user data of " + len, Arrays.equals(expected, written));
+        }
+    }
+
     /**
      * Test of getOpc method, of class ProtocolDataImpl.
      */

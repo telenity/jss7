@@ -163,7 +163,7 @@ public class DialogPortionImpl implements DialogPortion {
                 throw new EncodeException("No setUnidirectional() for DialogPortion is defined when encoding DialogPortion");
             }
 
-            AsnOutputStream aos2 = new AsnOutputStream();
+            AsnOutputStream aos2 = new AsnOutputStream(64); // enough for an APDU without user information, grows if needed
             dialogAPDU.encode(aos2);
             ext.setEncodeType(aos2.toByteArray());
 

@@ -40,7 +40,7 @@ public interface ParameterFactory {
      * @param ni   the network indicator
      * @param mp   the message priority indicator
      * @param sls  the signaling link selection
-     * @param data message payload
+     * @param data message payload. The array is retained without copying. Do not modify it after passing it here.
      * @return Protocol data parameter
      */
     public ProtocolData createProtocolData(int opc, int dpc, int si, int ni,

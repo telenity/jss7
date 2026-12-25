@@ -21,6 +21,8 @@
  */
 package org.mobicents.protocols.ss7.m3ua.impl.parameter;
 
+import io.netty.buffer.ByteBuf;
+
 import org.mobicents.protocols.ss7.m3ua.parameter.ProtocolData;
 
 /**
@@ -54,7 +56,6 @@ public class ProtocolDataImpl extends ParameterImpl implements ProtocolData {
         this.mp = mp;
         this.sls = sls;
         this.data = data;
-        this.value = encode();
     }
 
     /**
@@ -143,6 +144,22 @@ public class ProtocolDataImpl extends ParameterImpl implements ProtocolData {
             value = encode();
         }
         return value;
+    }
+
+    /** Same octets as the base class, written without the intermediate value array: one per sent message. */
+    @Override
+    public void write(ByteBuf buffer) {
+        length = (short) (data.length + 16); // tag, length and the 12 octets before the user data
+        buffer.writeShort(tag);
+        buffer.writeShort(length);
+        buffer.writeInt(opc);
+        buffer.writeInt(dpc);
+        buffer.writeByte(si);
+        buffer.writeByte(ni);
+        buffer.writeByte(mp);
+        buffer.writeByte(sls);
+        buffer.writeBytes(data);
+        buffer.writeZero(-data.length & 3); // padding to a multiple of 4 octets
     }
 
     @Override
