@@ -33,8 +33,6 @@ import org.apache.log4j.Level;
 import org.apache.log4j.Logger;
 import org.mobicents.protocols.ss7.indicator.RoutingIndicator;
 import org.mobicents.protocols.ss7.mtp.Mtp3;
-import org.mobicents.protocols.ss7.mtp.Mtp3TransferPrimitive;
-import org.mobicents.protocols.ss7.mtp.Mtp3TransferPrimitiveFactory;
 import org.mobicents.protocols.ss7.mtp.Mtp3UserPart;
 import org.mobicents.protocols.ss7.sccp.LoadSharingAlgorithm;
 import org.mobicents.protocols.ss7.sccp.LongMessageRule;
@@ -55,7 +53,6 @@ import org.mobicents.protocols.ss7.sccp.impl.parameter.HopCounterImpl;
 import org.mobicents.protocols.ss7.sccp.impl.parameter.ParameterFactoryImpl;
 import org.mobicents.protocols.ss7.sccp.message.SccpDataMessage;
 import org.mobicents.protocols.ss7.sccp.message.SccpNoticeMessage;
-import org.mobicents.protocols.ss7.sccp.parameter.GlobalTitle;
 import org.mobicents.protocols.ss7.sccp.parameter.HopCounter;
 import org.mobicents.protocols.ss7.sccp.parameter.ReturnCause;
 import org.mobicents.protocols.ss7.sccp.parameter.ReturnCauseValue;
@@ -112,48 +109,7 @@ public class SccpRoutingControl {
         RoutingIndicator ri = calledPartyAddress.getAddressIndicator().getRoutingIndicator();
         switch (ri) {
             case ROUTING_BASED_ON_DPC_AND_SSN:
-                int ssn = msg.getCalledPartyAddress().getSubsystemNumber();
-                if (ssn == 1) {
-                    // This is for management
-                    if (msg instanceof SccpDataMessage) {
-                        this.sccpManagement.onManagementMessage((SccpDataMessage) msg);
-                    }
-                    return;
-                }
-
-                SccpListener listener = this.sccpProviderImpl.getSccpListener(ssn);
-                if (listener == null) {
-                    // SCCP user with received SSN is not available - Notify Management
-                    this.sccpManagement.recdMsgForProhibitedSsn(msg, ssn);
-
-                    if (logger.isEnabledFor(Level.WARN)) {
-                        logger.warn(String.format("Received SccpMessage=%s from MTP but the SSN is not available for local routing", msg));
-                    }
-                    this.sendSccpError(msg, ReturnCauseValue.SUBSYSTEM_FAILURE);
-                    return;
-                }
-
-                // Notify Listener
-                try {
-                    if (msg instanceof SccpDataMessage) {
-                        if (logger.isDebugEnabled()) {
-                            logger.debug(String.format("Local deliver : SCCP Data Message=%s", msg));
-                        }
-                        deliverMessageToSccpUser(listener, (SccpDataMessage) msg);
-                    } else if (msg instanceof SccpNoticeMessage) {
-                        if (logger.isDebugEnabled()) {
-                            logger.debug(String.format("Local deliver : SCCP Notice Message=%s", msg));
-                        }
-                        listener.onNotice((SccpNoticeMessage) msg);
-                    } else {
-                        // TODO: process connection-oriented messages
-                    }
-
-                } catch (Exception e) {
-                    if (logger.isEnabledFor(Level.WARN)) {
-                        logger.warn(String.format("Exception from the listener side when delivering SccpData to ssn=%d: Message=%s", msg.getOriginLocalSsn(), msg), e);
-                    }
-                }
+                this.deliverToLocalSubsystem(msg, calledPartyAddress.getSubsystemNumber(), true);
                 break;
             case ROUTING_BASED_ON_GLOBAL_TITLE:
                 this.translationFunction(msg);
@@ -169,10 +125,18 @@ public class SccpRoutingControl {
         this.route(msg);
     }
 
+    /** Sends to MTP. Returns null if sent, otherwise why not. */
     protected ReturnCauseValue send(SccpMessageImpl message) throws IOException {
+        LongMessageRule rule = this.sccpStackImpl.router.findLongMessageRule(message.getOutgoingDpc());
+        return this.send(message, message.getSls(), rule == null ? LongMessageRuleType.LongMessagesForbidden : rule.getLongMessageRuleType());
+    }
 
+    protected ReturnCauseValue sendManagementMessage(SccpDataMessageImpl message) throws Exception {
+        return this.send(message, 0, LongMessageRuleType.LongMessagesForbidden);
+    }
+
+    private ReturnCauseValue send(SccpMessageImpl message, int sls, LongMessageRuleType longMessageRuleType) throws IOException {
         int dpc = message.getOutgoingDpc();
-        int sls = message.getSls();
 
         Mtp3ServiceAccessPoint sap = this.sccpStackImpl.router.findMtp3ServiceAccessPoint(dpc, sls);
         if (sap == null) {
@@ -190,25 +154,16 @@ public class SccpRoutingControl {
             return ReturnCauseValue.SCCP_FAILURE;
         }
 
-        LongMessageRule lmr = this.sccpStackImpl.router.findLongMessageRule(dpc);
-        LongMessageRuleType lmrt = LongMessageRuleType.LongMessagesForbidden;
-        if (lmr != null)
-            lmrt = lmr.getLongMessageRuleType();
-        EncodingResultData erd = message.encode(this.sccpStackImpl, lmrt, mup.getMaxUserDataLength(dpc), logger);
+        EncodingResultData erd = message.encode(this.sccpStackImpl, longMessageRuleType, mup.getMaxUserDataLength(dpc), logger);
         switch (erd.getEncodingResult()) {
             case Success:
-                Mtp3TransferPrimitiveFactory factory = mup.getMtp3TransferPrimitiveFactory();
                 if (erd.getSolidData() != null) {
                     // nonsegmented data
-                    Mtp3TransferPrimitive msg = factory.createMtp3TransferPrimitive(Mtp3._SI_SERVICE_SCCP, sap.getNi(), 0, sap.getOpc(), dpc, sls, erd.getSolidData());
-                    mup.sendMessage(msg);
-                    this.sccpStackImpl.counters.sent(message.getType());
+                    this.sendToMtp3(message, mup, sap, dpc, sls, erd.getSolidData());
                 } else {
-                    // segmented data
-                    for (byte[] bf : erd.getSegementedData()) {
-                        Mtp3TransferPrimitive msg = factory.createMtp3TransferPrimitive(Mtp3._SI_SERVICE_SCCP, sap.getNi(), 0, sap.getOpc(), dpc, sls, bf);
-                        mup.sendMessage(msg);
-                        this.sccpStackImpl.counters.sent(message.getType());
+                    // segmented data, not possible for a management message
+                    for (byte[] segment : erd.getSegementedData()) {
+                        this.sendToMtp3(message, mup, sap, dpc, sls, segment);
                     }
                 }
                 return null;
@@ -218,169 +173,18 @@ public class SccpRoutingControl {
 
             default:
                 String em = String.format("Error %s when encoding a SccpMessage: %s", erd.getEncodingResult(), message);
-                if (logger.isEnabledFor(Level.WARN)) {
-                    logger.warn(em);
-                }
+                logger.warn(em);
                 throw new IOException(em);
         }
     }
 
-    protected ReturnCauseValue sendManagementMessage(SccpDataMessageImpl message) throws Exception {
-        int dpc = message.getOutgoingDpc();
-
-        Mtp3ServiceAccessPoint sap = this.sccpStackImpl.router.findMtp3ServiceAccessPoint(dpc, 0);
-        if (sap == null) {
-            if (logger.isEnabledFor(Level.WARN)) {
-                logger.warn(String.format("Sccp management message for sending=%s but no matching dpc=%d SAP found", message,
-                        dpc));
-            }
-            return ReturnCauseValue.SCCP_FAILURE;
-        }
-
-        Mtp3UserPart mup = this.sccpStackImpl.getMtp3UserPart(sap.getMtp3Id());
-        if (mup == null) {
-            if (logger.isEnabledFor(Level.WARN)) {
-                logger.warn(String.format("Sccp management message for sending=%s but no matching Mtp3UserPart found for Id=%d", message,
-                        sap.getMtp3Id()));
-            }
-            return ReturnCauseValue.SCCP_FAILURE;
-        }
-
-        LongMessageRuleType lmrt = LongMessageRuleType.LongMessagesForbidden;
-        EncodingResultData erd = message.encode(this.sccpStackImpl, lmrt, mup.getMaxUserDataLength(dpc), logger);
-        switch (erd.getEncodingResult()) {
-            case Success:
-                Mtp3TransferPrimitiveFactory factory = mup.getMtp3TransferPrimitiveFactory();
-                if (erd.getSolidData() != null) {
-                    // nonsegmented data
-                    Mtp3TransferPrimitive msg = factory.createMtp3TransferPrimitive(Mtp3._SI_SERVICE_SCCP, sap.getNi(), 0,
-                            sap.getOpc(), dpc, 0, erd.getSolidData());
-                    mup.sendMessage(msg);
-                    this.sccpStackImpl.counters.sent(message.getType());
-                } else {
-                    // segmented data - not possible for a management message
-                    if (logger.isEnabledFor(Level.WARN)) {
-                        logger.warn(String.format(
-                                "Sccp management message for sending=%s was encoded with segments, it is forbidded", message));
-                    }
-                    return ReturnCauseValue.SCCP_FAILURE;
-                }
-                return null;
-
-            case ReturnFailure:
-                return erd.getReturnCause();
-
-            default:
-                String em = String.format("Error %s when encoding a SccpMessage: %s", erd.getEncodingResult(),
-                        message);
-                if (logger.isEnabledFor(Level.WARN)) {
-                    logger.warn(em);
-                }
-                throw new IOException(em);
-        }
+    private void sendToMtp3(SccpMessageImpl message, Mtp3UserPart mup, Mtp3ServiceAccessPoint sap, int dpc, int sls, byte[] data) throws IOException {
+        mup.sendMessage(mup.getMtp3TransferPrimitiveFactory().createMtp3TransferPrimitive(Mtp3._SI_SERVICE_SCCP, sap.getNi(), 0, sap.getOpc(), dpc,
+                sls, data));
+        this.sccpStackImpl.counters.sent(message.getType());
     }
 
-    private enum TranslationAddressCheckingResult {
-        destinationAvailable,
-        destinationUnavailable_SubsystemFailure,
-        destinationUnavailable_MtpFailure,
-        translationFailure;
-    }
-
-    private TranslationAddressCheckingResult checkTranslationAddress(SccpAddressedMessageImpl msg, Rule rule, SccpAddress translationAddress, String destName) {
-
-        if (translationAddress == null) {
-            if (logger.isEnabledFor(Level.WARN)) {
-                logger.warn(String.format("Received SccpMessage=%s for Translation but no matching %s Address defined for Rule=%s for routing", msg, destName,
-                        rule));
-            }
-            return TranslationAddressCheckingResult.translationFailure;
-        }
-
-        if (!translationAddress.getAddressIndicator().pcPresent()) {
-
-            // destination PC is absent - bad rule
-            if (logger.isEnabledFor(Level.WARN)) {
-                logger.warn(String.format("Received SccpMessage=%s for Translation but no PC is present for %s Address ", msg, destName));
-            }
-            return TranslationAddressCheckingResult.translationFailure;
-        }
-
-        int targetSsn = translationAddress.getSubsystemNumber();
-        if (targetSsn == 0)
-            targetSsn = msg.getCalledPartyAddress().getSubsystemNumber();
-
-        if (this.sccpStackImpl.router.spcIsLocal(translationAddress.getSignalingPointCode())) {
-            // destination PC is local
-            if (targetSsn == 1 || this.sccpProviderImpl.getSccpListener(targetSsn) != null) {
-                return TranslationAddressCheckingResult.destinationAvailable;
-            } else {
-                if (logger.isEnabledFor(Level.WARN)) {
-                    logger.warn(String.format("Received SccpMessage=%s for Translation but no local SSN is present for %s Address ", msg, destName));
-                }
-                return TranslationAddressCheckingResult.destinationUnavailable_SubsystemFailure;
-            }
-        }
-
-        // Check if the DPC is prohibited
-        RemoteSignalingPointCode remoteSpc = this.sccpStackImpl.getSccpResource().getRemoteSpcByPC(translationAddress.getSignalingPointCode());
-        if (remoteSpc == null) {
-            if (logger.isEnabledFor(Level.INFO)) {
-                logger.info(String.format("Received SccpMessage=%s for Translation but no %s Remote Signaling Pointcode = %d resource defined", msg, destName,
-                        translationAddress.getSignalingPointCode()));
-            }
-            return TranslationAddressCheckingResult.translationFailure;
-        }
-
-        if (remoteSpc.isRemoteSpcProhibited()) {
-            if (logger.isEnabledFor(Level.WARN) && prohibitedSpcLog.allow(remoteSpc.getRemoteSpc())) {
-                logger.warn(String.format("Received SccpMessage=%s for Translation but %s Remote Signaling Pointcode = %d is prohibited",
-                        msg, destName, translationAddress.getSignalingPointCode()));
-            }
-            return TranslationAddressCheckingResult.destinationUnavailable_MtpFailure;
-        }
-
-        if (translationAddress.getAddressIndicator().getRoutingIndicator() == RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN) {
-            if (targetSsn != 1) {
-                RemoteSubSystem remoteSubSystem = this.sccpStackImpl.getSccpResource().getRemoteSsn(translationAddress.getSignalingPointCode(), targetSsn);
-                if (remoteSubSystem == null) {
-                    if (logger.isEnabledFor(Level.WARN)) {
-                        logger.warn(String.format("Received SccpMessage=%s for Translation but no %s Remote SubSystem = %d (dpc=%d) resource defined ", msg,
-                                destName, translationAddress.getSubsystemNumber(), translationAddress.getSignalingPointCode()));
-                    }
-                    return TranslationAddressCheckingResult.translationFailure;
-                }
-                if (remoteSubSystem.isRemoteSsnProhibited()) {
-                    if (logger.isEnabledFor(Level.WARN)) {
-                        logger.warn(String.format("Received SccpMessage=%s for Translation but %s Remote SubSystem = %d (dpc=%d) is prohibited ", msg,
-                                destName, translationAddress.getSubsystemNumber(), translationAddress.getSignalingPointCode()));
-                    }
-                    return TranslationAddressCheckingResult.destinationUnavailable_SubsystemFailure;
-                }
-            }
-        }
-
-        return TranslationAddressCheckingResult.destinationAvailable;
-    }
-
-    /** A message that found no address of its rule available counts once at each point code of these addresses. */
-    private void countFailed(SccpAddress primary, SccpAddress secondary, List<Integer> loadShareTable) {
-        Set<Integer> pointCodes = new HashSet<>();
-        pointCodes.add(primary.getSignalingPointCode());
-        if (secondary != null)
-            pointCodes.add(secondary.getSignalingPointCode());
-        for (Integer id : loadShareTable) {
-            SccpAddress address = this.sccpStackImpl.router.getBackupAddress(id);
-            if (address != null)
-                pointCodes.add(address.getSignalingPointCode());
-        }
-        for (Integer pointCode : pointCodes) {
-            RemoteSignalingPointCode remoteSpc = this.sccpStackImpl.getSccpResource().getRemoteSpcByPC(pointCode);
-            if (remoteSpc != null)
-                ((RemoteSignalingPointCodeImpl) remoteSpc).messagesFailed.increment();
-        }
-    }
-
+    /** Global title translation: replaces the called address by a target of the matching rule and routes the message. */
     private void translationFunction(SccpAddressedMessageImpl msg) throws IOException {
 
         // checking for hop counter
@@ -393,7 +197,6 @@ public class SccpRoutingControl {
         }
 
         SccpAddress calledPartyAddress = msg.getCalledPartyAddress();
-
         Rule rule = this.sccpStackImpl.router.findRule(calledPartyAddress, msg.getIsMtpOriginated());
         if (rule == null) {
             if (logger.isEnabledFor(Level.WARN)) {
@@ -404,128 +207,176 @@ public class SccpRoutingControl {
             return;
         }
 
-        if (rule.getRuleType() == RuleType.Sgls) {
-            List<SccpAddress> availableAddresses = new ArrayList<SccpAddress>();
-            // primary
-            SccpAddress translationAddressPri = this.sccpStackImpl.router.getPrimaryAddress(rule.getPrimaryAddressId());
-            TranslationAddressCheckingResult resPri = this.checkTranslationAddress(msg, rule, translationAddressPri, "primary");
-            if (resPri == TranslationAddressCheckingResult.destinationAvailable) {
-                availableAddresses.add(translationAddressPri);
-            } else if (resPri == TranslationAddressCheckingResult.translationFailure) {
-                this.sendSccpError(msg, ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS);
-                return;
-            }
-            // secondary
-            SccpAddress translationAddressSec = this.sccpStackImpl.router.getBackupAddress(rule.getSecondaryAddressId());
-            TranslationAddressCheckingResult resSec = this.checkTranslationAddress(msg, rule, translationAddressSec, "secondary");
-            if (resSec == TranslationAddressCheckingResult.destinationAvailable) {
-                availableAddresses.add(translationAddressSec);
-            } else if (resSec == TranslationAddressCheckingResult.translationFailure) {
-                this.sendSccpError(msg, ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS);
-                return;
-            }
-            // others
-            for (Integer id : rule.getLoadShareTable()) {
-                SccpAddress sccpAddress = sccpStackImpl.router.getBackupAddress(id);
-                TranslationAddressCheckingResult res = checkTranslationAddress(msg, rule, sccpAddress, "sgls");
-                if (res == TranslationAddressCheckingResult.destinationAvailable) {
-                    availableAddresses.add(sccpAddress);
-                }
-            }
-
-            SccpAddress translationAddress;
-            if (availableAddresses.size() > 0) { // good to go...
-                int id = msg.getSls() % availableAddresses.size();
-                translationAddress = availableAddresses.get(id);
-            } else {
-                // nothing available
-                this.countFailed(translationAddressPri, translationAddressSec, rule.getLoadShareTable());
-                this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
-                return;
-            }
-
-            // translate address
-            SccpAddress address = rule.translate(calledPartyAddress, translationAddress);
-            msg.setCalledPartyAddress(address);
-
-            if (logger.isDebugEnabled()) {
-                logger.debug(String.format("CalledPartyAddress after translation = %s", address));
-            }
-
-            // routing procedures then continue's
-            this.route(msg);
-
-            return;
-        }
-
-        // Check whether to use primary or backup address
-        SccpAddress translationAddressPri = this.sccpStackImpl.router.getPrimaryAddress(rule.getPrimaryAddressId());
-        TranslationAddressCheckingResult resPri = this.checkTranslationAddress(msg, rule, translationAddressPri, "primary");
-        if (resPri == TranslationAddressCheckingResult.translationFailure) {
-            this.sendSccpError(msg, ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS);
-            return;
-        }
-
-        SccpAddress translationAddressSec = null;
-        TranslationAddressCheckingResult resSec = TranslationAddressCheckingResult.destinationUnavailable_SubsystemFailure;
-        if (rule.getRuleType() != RuleType.Solitary) {
-            translationAddressSec = this.sccpStackImpl.router.getBackupAddress(rule.getSecondaryAddressId());
-            resSec = this.checkTranslationAddress(msg, rule, translationAddressSec, "secondary");
-            if (resSec == TranslationAddressCheckingResult.translationFailure) {
-                this.sendSccpError(msg, ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS);
-                return;
-            }
-        }
-
-        if (resPri != TranslationAddressCheckingResult.destinationAvailable && resSec != TranslationAddressCheckingResult.destinationAvailable) {
-            this.countFailed(translationAddressPri, translationAddressSec, Collections.emptyList());
-            switch (resPri) {
-                case destinationUnavailable_SubsystemFailure:
-                    this.sendSccpError(msg, ReturnCauseValue.SUBSYSTEM_FAILURE);
-                    return;
-                case destinationUnavailable_MtpFailure:
-                    this.sendSccpError(msg, ReturnCauseValue.MTP_FAILURE);
-                    return;
-                default:
-                    this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
-                    return;
-            }
-        }
-
-        SccpAddress translationAddress;
-        if (resPri == TranslationAddressCheckingResult.destinationAvailable && resSec != TranslationAddressCheckingResult.destinationAvailable) {
-            translationAddress = translationAddressPri;
-        } else if (resPri != TranslationAddressCheckingResult.destinationAvailable && resSec == TranslationAddressCheckingResult.destinationAvailable) {
-            translationAddress = translationAddressSec;
-        } else {
-            if (rule.getRuleType() != RuleType.Loadshared) {
-                translationAddress = translationAddressPri;
-            } else {
-                // loadsharing case and both destinations are available
-                if (msg.getSccpCreatesSls()) {
-                    if (this.sccpStackImpl.newSelector())
-                        translationAddress = translationAddressPri;
-                    else
-                        translationAddress = translationAddressSec;
-                } else {
-                    if (this.selectLoadSharingRoute(rule.getLoadSharingAlgorithm(), msg))
-                        translationAddress = translationAddressPri;
-                    else
-                        translationAddress = translationAddressSec;
-                }
-            }
+        SccpAddress target = this.findTarget(msg, rule);
+        if (target == null) {
+            return; // the error has been sent
         }
 
         // translate address
-        SccpAddress address = rule.translate(calledPartyAddress, translationAddress);
+        SccpAddress address = rule.translate(calledPartyAddress, target);
         msg.setCalledPartyAddress(address);
-
         if (logger.isDebugEnabled()) {
             logger.debug(String.format("CalledPartyAddress after translation = %s", address));
         }
 
         // routing procedures then continue's
         this.route(msg);
+    }
+
+    /** The target of the rule that takes this message. If none can, the error is sent to the originator and null is returned. */
+    private SccpAddress findTarget(SccpAddressedMessageImpl msg, Rule rule) throws IOException {
+        SccpAddress primary = this.sccpStackImpl.router.getPrimaryAddress(rule.getPrimaryAddressId());
+        ReturnCauseValue primaryError = this.checkTarget(msg, rule, primary, "primary");
+        if (primaryError == ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS) {
+            this.sendSccpError(msg, primaryError);
+            return null;
+        }
+
+        SccpAddress secondary = null;
+        ReturnCauseValue secondaryError = null;
+        if (rule.getRuleType() != RuleType.Solitary) {
+            secondary = this.sccpStackImpl.router.getBackupAddress(rule.getSecondaryAddressId());
+            secondaryError = this.checkTarget(msg, rule, secondary, "secondary");
+            if (secondaryError == ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS) {
+                this.sendSccpError(msg, secondaryError);
+                return null;
+            }
+        }
+
+        if (rule.getRuleType() == RuleType.Sgls) {
+            return this.findSglsTarget(msg, rule, primary, primaryError, secondary, secondaryError);
+        }
+
+        boolean primaryUsable = primaryError == null;
+        boolean secondaryUsable = secondary != null && secondaryError == null;
+        if (!primaryUsable && !secondaryUsable) {
+            // no better one: a target whose SCCP is reported unavailable still gets the message
+            primaryUsable = primaryError == ReturnCauseValue.SCCP_FAILURE;
+            secondaryUsable = secondaryError == ReturnCauseValue.SCCP_FAILURE;
+        }
+
+        if (primaryUsable) {
+            if (secondaryUsable && rule.getRuleType() == RuleType.Loadshared) {
+                return this.isPrimarySelected(msg, rule) ? primary : secondary;
+            }
+            return primary;
+        }
+        if (secondaryUsable) {
+            return secondary;
+        }
+        this.countFailed(primary, secondary, Collections.<Integer>emptyList());
+        this.sendSccpError(msg, primaryError);
+        return null;
+    }
+
+    /** Shares the messages by SLS between primary, secondary and the load share table. */
+    private SccpAddress findSglsTarget(SccpAddressedMessageImpl msg, Rule rule, SccpAddress primary, ReturnCauseValue primaryError,
+                                       SccpAddress secondary, ReturnCauseValue secondaryError) throws IOException {
+        List<SccpAddress> usable = new ArrayList<>();
+        List<SccpAddress> withoutSccp = new ArrayList<>(); // their SCCP is reported unavailable
+        addTarget(primary, primaryError, usable, withoutSccp);
+        addTarget(secondary, secondaryError, usable, withoutSccp);
+        for (Integer id : rule.getLoadShareTable()) {
+            SccpAddress target = this.sccpStackImpl.router.getBackupAddress(id);
+            addTarget(target, this.checkTarget(msg, rule, target, "sgls"), usable, withoutSccp);
+        }
+
+        if (usable.isEmpty()) {
+            usable = withoutSccp; // no better one, as above
+        }
+        if (usable.isEmpty()) {
+            this.countFailed(primary, secondary, rule.getLoadShareTable());
+            this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
+            return null;
+        }
+        return usable.get(msg.getSls() % usable.size());
+    }
+
+    private static void addTarget(SccpAddress target, ReturnCauseValue error, List<SccpAddress> usable, List<SccpAddress> withoutSccp) {
+        if (error == null) {
+            usable.add(target);
+        } else if (error == ReturnCauseValue.SCCP_FAILURE) {
+            withoutSccp.add(target);
+        }
+    }
+
+    /**
+     * Why the target can't take the message, null if it can: NO_TRANSLATION_FOR_ADDRESS (not configured correctly),
+     * MTP_FAILURE, SUBSYSTEM_FAILURE or SCCP_FAILURE (reported by MTP-STATUS, only looked at when routing on GT).
+     */
+    private ReturnCauseValue checkTarget(SccpAddressedMessageImpl msg, Rule rule, SccpAddress target, String name) {
+        if (target == null) {
+            if (logger.isEnabledFor(Level.WARN)) {
+                logger.warn(String.format("Received SccpMessage=%s for Translation but no matching %s Address defined for Rule=%s for routing", msg, name, rule));
+            }
+            return ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS;
+        }
+        if (!target.getAddressIndicator().pcPresent()) {
+            // destination PC is absent - bad rule
+            if (logger.isEnabledFor(Level.WARN)) {
+                logger.warn(String.format("Received SccpMessage=%s for Translation but no PC is present for %s Address ", msg, name));
+            }
+            return ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS;
+        }
+
+        int pc = target.getSignalingPointCode();
+        int ssn = target.getSubsystemNumber();
+        if (ssn == 0) {
+            ssn = msg.getCalledPartyAddress().getSubsystemNumber();
+        }
+
+        if (this.sccpStackImpl.router.spcIsLocal(pc)) {
+            // destination PC is local
+            if (ssn == 1 || this.sccpProviderImpl.getSccpListener(ssn) != null) {
+                return null;
+            }
+            if (logger.isEnabledFor(Level.WARN)) {
+                logger.warn(String.format("Received SccpMessage=%s for Translation but no local SSN = %d (pc=%d) is present for %s Address", msg, ssn, pc, name));
+            }
+            return ReturnCauseValue.SUBSYSTEM_FAILURE;
+        }
+
+        // Check if the DPC is prohibited
+        RemoteSignalingPointCode remoteSpc = this.sccpStackImpl.getSccpResource().getRemoteSpcByPC(pc);
+        if (remoteSpc == null) {
+            if (logger.isInfoEnabled()) {
+                logger.info(String.format("Received SccpMessage=%s for Translation but no %s Remote Signaling Pointcode = %d resource defined", msg, name, pc));
+            }
+            return ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS;
+        }
+        if (remoteSpc.isRemoteSpcProhibited()) {
+            if (logger.isEnabledFor(Level.WARN) && prohibitedSpcLog.allow(remoteSpc.getRemoteSpc())) {
+                logger.warn(String.format("Received SccpMessage=%s for Translation but %s Remote Signaling Pointcode = %d is prohibited", msg, name, pc));
+            }
+            return ReturnCauseValue.MTP_FAILURE;
+        }
+
+        if (target.getAddressIndicator().getRoutingIndicator() != RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN) {
+            return remoteSpc.isRemoteSccpProhibited() ? ReturnCauseValue.SCCP_FAILURE : null;
+        }
+        if (ssn == 1) {
+            return null;
+        }
+        RemoteSubSystem remoteSubSystem = this.sccpStackImpl.getSccpResource().getRemoteSsn(pc, ssn);
+        if (remoteSubSystem == null) {
+            if (logger.isEnabledFor(Level.WARN)) {
+                logger.warn(String.format("Received SccpMessage=%s for Translation but no %s Remote SubSystem = %d (dpc=%d) resource defined ", msg, name,
+                        ssn, pc));
+            }
+            return ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS;
+        }
+        if (remoteSubSystem.isRemoteSsnProhibited()) {
+            if (logger.isEnabledFor(Level.WARN)) {
+                logger.warn(String.format("Received SccpMessage=%s for Translation but %s Remote SubSystem = %d (dpc=%d) is prohibited ", msg, name,
+                        ssn, pc));
+            }
+            return ReturnCauseValue.SUBSYSTEM_FAILURE;
+        }
+        return null;
+    }
+
+    private boolean isPrimarySelected(SccpAddressedMessageImpl msg, Rule rule) {
+        return msg.getSccpCreatesSls() ? this.sccpStackImpl.newSelector() : this.selectLoadSharingRoute(rule.getLoadSharingAlgorithm(), msg);
     }
 
     private boolean selectLoadSharingRoute(LoadSharingAlgorithm loadSharingAlgo, SccpAddressedMessageImpl msg) {
@@ -549,191 +400,165 @@ public class SccpRoutingControl {
         }
     }
 
+    /** A message that found no usable target counts once at each point code of the targets. */
+    private void countFailed(SccpAddress primary, SccpAddress secondary, List<Integer> loadShareTable) {
+        Set<Integer> pointCodes = new HashSet<>();
+        pointCodes.add(primary.getSignalingPointCode());
+        if (secondary != null) {
+            pointCodes.add(secondary.getSignalingPointCode());
+        }
+        for (Integer id : loadShareTable) {
+            SccpAddress address = this.sccpStackImpl.router.getBackupAddress(id);
+            if (address != null) {
+                pointCodes.add(address.getSignalingPointCode());
+            }
+        }
+        for (Integer pointCode : pointCodes) {
+            RemoteSignalingPointCode remoteSpc = this.sccpStackImpl.getSccpResource().getRemoteSpcByPC(pointCode);
+            if (remoteSpc != null) {
+                ((RemoteSignalingPointCodeImpl) remoteSpc).messagesFailed.increment();
+            }
+        }
+    }
+
+    /** Routes on the called address, Q.714 2.2.2: to a local subsystem, to the translation function or to MTP. */
     private void route(SccpAddressedMessageImpl msg) throws IOException {
-
         SccpAddress calledPartyAddress = msg.getCalledPartyAddress();
+        boolean pcPresent = calledPartyAddress.getAddressIndicator().pcPresent();
 
+        if (pcPresent && !this.sccpStackImpl.router.spcIsLocal(calledPartyAddress.getSignalingPointCode())) {
+            // DPC present but its not local pointcode. This message should be Tx to MTP
+            this.routeToRemotePointCode(msg);
+        } else if (pcPresent && calledPartyAddress.getSubsystemNumber() > 0) {
+            // This message is for local routing.
+            // if a non-zero SSN is present but not the GT (case 2 a) of 2.2.2), then the message is passed based on the
+            // message type to either connection-oriented control or connectionless control and based on the availability
+            // of the subsystem;
+            this.deliverToLocalSubsystem(msg, calledPartyAddress.getSubsystemNumber(), false);
+        } else if (calledPartyAddress.getGlobalTitle() == null) {
+            if (pcPresent) {
+                // if an SSN equal to zero is present but not a GT (case 2 d) of 2.2.2), then the address information is
+                // incomplete and the message shall be discarded. This abnormality is similar to the one described in
+                // 3.8.3.3, item 1) b6.
+                logger.error(String.format("Received SCCPMessage=%s for routing, but neither SSN nor GT present", msg));
+            } else if (logger.isEnabledFor(Level.WARN)) {
+                // No DPC, and no GT. This is insufficient information
+                logger.warn(String.format("Received SccpMessage=%s for routing from local SCCP user part but no pointcode and no GT or SSN included", msg));
+            }
+            this.sendSccpError(msg, ReturnCauseValue.NO_TRANSLATION_FOR_NATURE);
+        } else if (calledPartyAddress.isTranslated()) {
+            // Called address already translated once. This is loop condition and error
+            logger.error(String.format("Dropping message. Received SCCPMessage=%s for routing but CalledPartyAddress is already translated once", msg));
+            this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
+        } else {
+            // if the GT is present but no SSN or a zero SSN is present (case 2 b) of 2.2.2), then the message is passed to
+            // the translation function;
+            // If the DPC is not present, (case 3 of 2.2.2), then a global title translation is required before the message
+            // can be sent out. Translation results in a DPC and possibly a new SSN or new GT or both.
+            this.translationFunction(msg);
+        }
+    }
+
+    private void routeToRemotePointCode(SccpAddressedMessageImpl msg) throws IOException {
+        SccpAddress calledPartyAddress = msg.getCalledPartyAddress();
         int dpc = calledPartyAddress.getSignalingPointCode();
         int ssn = calledPartyAddress.getSubsystemNumber();
-        GlobalTitle gt = calledPartyAddress.getGlobalTitle();
 
-        if (calledPartyAddress.getAddressIndicator().pcPresent()) {
-            // DPC present
-
-            if (this.sccpStackImpl.router.spcIsLocal(dpc)) {
-                // This message is for local routing
-
-                if (ssn > 0) {
-                    // if a non-zero SSN is present but not the GT (case 2 a) of
-                    // 2.2.2), then the message is passed based on the message
-                    // type to either connection-oriented control or
-                    // connectionless control and based on the availability of
-                    // the subsystem;
-                    if (ssn == 1) {
-                        // This is for management
-                        if (msg instanceof SccpDataMessage) {
-                            this.sccpManagement.onManagementMessage((SccpDataMessage) msg);
-                        }
-                        return;
-                    }
-
-                    SccpListener listener = this.sccpProviderImpl.getSccpListener(ssn);
-                    if (listener == null) {
-                        if (logger.isEnabledFor(Level.WARN)) {
-                            logger.warn(String.format("Received SccpMessage=%s for routing but the SSN is not available for local routing", msg));
-                        }
-                        this.sendSccpError(msg, ReturnCauseValue.SUBSYSTEM_FAILURE);
-                        return;
-                    }
-                    // Notify Listener
-                    try {
-                        // JIC: user may behave bad and throw something here.
-                        if (msg instanceof SccpDataMessage) {
-                            if (logger.isDebugEnabled()) {
-                                logger.debug(String.format("Local deliver : SCCP Data Message=%s", msg));
-                            }
-                            deliverMessageToSccpUser(listener, (SccpDataMessage) msg);
-                        } else if (msg instanceof SccpNoticeMessage) {
-                            if (logger.isDebugEnabled()) {
-                                logger.debug(String.format("Local deliver : SCCP Notice Message=%s", msg));
-                            }
-                            listener.onNotice((SccpNoticeMessage) msg);
-                        } else {
-                            // TODO: process connection-oriented messages
-                        }
-                    } catch (Exception e) {
-                        if (logger.isEnabledFor(Level.WARN)) {
-                            logger.warn(String.format("Exception from the listener side when delivering SccpData to ssn=%d: Message=%s", msg.getOriginLocalSsn(), msg), e);
-                        }
-                    }
-                } else if (gt != null) {
-                    // if the GT is present but no SSN or a zero SSN is present
-                    // (case 2 b) of 2.2.2), then the message is passed to the
-                    // translation function;
-
-                    if (calledPartyAddress.isTranslated()) {
-                        // Called address already translated once. This is loop
-                        // condition and error
-                        logger.error(String.format("Dropping message. Received SCCPMessage=%s for routing but CalledPartyAddress is already translated once",
-                                msg));
-                        this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
-                        return;
-                    }
-
-                    this.translationFunction(msg);
-
-                } else {
-                    // if an SSN equal to zero is present but not a GT (case 2
-                    // d) of 2.2.2), then the address information is incomplete
-                    // and the message shall be discarded. This abnormality is
-                    // similar to the one described in 3.8.3.3, item 1) b6.
-
-                    logger.error(String.format("Received SCCPMessage=%s for routing, but neither SSN nor GT present", msg));
-                    this.sendSccpError(msg, ReturnCauseValue.NO_TRANSLATION_FOR_NATURE);
-                }
-
-            } else {
-                // DPC present but its not local pointcode. This message should be Tx to MTP
-
-                // Check if the DPC is not prohibited
-                RemoteSignalingPointCodeImpl remoteSpc = (RemoteSignalingPointCodeImpl) this.sccpStackImpl.getSccpResource().getRemoteSpcByPC(dpc);
-                if (remoteSpc == null) {
-                    if (logger.isEnabledFor(Level.WARN)) {
-                        logger.warn(String.format("Received SccpMessage=%s for routing but no Remote Signaling Pointcode = %d resource defined ", msg, dpc));
-                    }
-                    this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
-                    return;
-                }
-                if (remoteSpc.isRemoteSpcProhibited()) {
-                    if (logger.isEnabledFor(Level.WARN)) {
-                        logger.warn(String.format("Received SccpMessage=%s for routing but Remote Signaling Pointcode = %d is prohibited", msg, dpc));
-                    }
-                    remoteSpc.messagesFailed.increment();
-                    this.sendSccpError(msg, ReturnCauseValue.MTP_FAILURE);
-                    return;
-                }
-
-                if (ssn > 1) {  // was: ssn > 1 ???
-                    if (calledPartyAddress.getAddressIndicator().getRoutingIndicator() == RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN) {
-                        // if a non-zero SSN is present but not the GT (case 2a) of 2.2.2),
-                        // then the called party address provided shall
-                        // contain this SSN and the routing indicator shall be set
-                        // to "Route on SSN"; See 2.2.2.1 point 2 of ITU-T Q.714
-                        // If routing based on SSN, check remote SSN is available
-                        RemoteSubSystem remoteSsn = this.sccpStackImpl.getSccpResource().getRemoteSsn(dpc, calledPartyAddress.getSubsystemNumber());
-                        if (remoteSsn == null) {
-                            if (logger.isEnabledFor(Level.WARN)) {
-                                logger.warn(String.format("Received SCCPMessage=%s for routing, but no Remote SubSystem = %d resource defined ", msg,
-                                        calledPartyAddress.getSubsystemNumber()));
-                            }
-                            // Routing failed return error
-                            remoteSpc.messagesFailed.increment();
-                            this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
-                            return;
-                        }
-
-                        if (remoteSsn.isRemoteSsnProhibited()) {
-                            if (logger.isEnabledFor(Level.WARN)) {
-                                logger.warn(String.format("Routing of Sccp Message=%s failed as Remote SubSystem = %d is prohibited ", msg,
-                                        calledPartyAddress.getSubsystemNumber()));
-                            }
-                            remoteSpc.messagesFailed.increment();
-                            this.sendSccpError(msg, ReturnCauseValue.SUBSYSTEM_FAILURE);
-                            return;
-                        }
-                    }
-
-                    // send to MTP
-                    if (logger.isDebugEnabled()) {
-                        logger.debug(String.format("Tx : SCCP Message=%s", msg));
-                    }
-                    this.sendMessageToMtp(msg, remoteSpc);
-                } else if (gt != null) {
-
-                    // if the GT is present but no SSN or a zero SSN is present
-                    // (case 2 b) of 2.2.2), then the DPC identifies where the
-                    // global title translation occurs. The called party address
-                    // provided shall contain this GT and the routing indicator
-                    // shall be set to "Route on GT"; See 2.2.2.1 point 3 of
-                    // ITU-T Q.714
-
-                    // send to MTP
-                    if (logger.isDebugEnabled()) {
-                        logger.debug(String.format("Tx : SCCP Message=%s", msg));
-                    }
-                    this.sendMessageToMtp(msg, remoteSpc);
-                } else {
-
-                    logger.error(String.format("Received SCCPMessage=%s for routing, but neither SSN nor GT present", msg));
-                    this.sendSccpError(msg, ReturnCauseValue.NO_TRANSLATION_FOR_NATURE);
-                }
+        // Check if the DPC is not prohibited
+        RemoteSignalingPointCodeImpl remoteSpc = (RemoteSignalingPointCodeImpl) this.sccpStackImpl.getSccpResource().getRemoteSpcByPC(dpc);
+        if (remoteSpc == null) {
+            if (logger.isEnabledFor(Level.WARN)) {
+                logger.warn(String.format("Received SccpMessage=%s for routing but no Remote Signaling Pointcode = %d resource defined ", msg, dpc));
             }
-        } else {
-            // DPC not present
+            this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
+            return;
+        }
+        if (remoteSpc.isRemoteSpcProhibited()) {
+            if (logger.isEnabledFor(Level.WARN)) {
+                logger.warn(String.format("Received SccpMessage=%s for routing but Remote Signaling Pointcode = %d is prohibited", msg, dpc));
+            }
+            remoteSpc.messagesFailed.increment();
+            this.sendSccpError(msg, ReturnCauseValue.MTP_FAILURE);
+            return;
+        }
 
-            // If the DPC is not present, (case 3 of 2.2.2), then a global title
-            // translation is required before the message can be sent out.
-            // Translation results in a DPC and possibly a new SSN or new GT or
-            // both.
+        if (ssn <= 1 && calledPartyAddress.getGlobalTitle() == null) {
+            logger.error(String.format("Received SCCPMessage=%s for routing, but no GT is present and SSN = %d can't be routed on", msg, ssn));
+            this.sendSccpError(msg, ReturnCauseValue.NO_TRANSLATION_FOR_NATURE);
+            return;
+        }
 
-            if (gt == null) {
-                // No DPC, and no GT. This is insufficient information
+        if (ssn > 1 && calledPartyAddress.getAddressIndicator().getRoutingIndicator() == RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN) {
+            // if a non-zero SSN is present but not the GT (case 2 a) of 2.2.2), then the called party address provided shall
+            // contain this SSN and the routing indicator shall be set to "Route on SSN"; See 2.2.2.1 point 2 of ITU-T Q.714
+            // If routing based on SSN, check remote SSN is available
+            RemoteSubSystem remoteSsn = this.sccpStackImpl.getSccpResource().getRemoteSsn(dpc, ssn);
+            if (remoteSsn == null) {
                 if (logger.isEnabledFor(Level.WARN)) {
-                    logger.warn(String.format("Received SccpMessage=%s for routing from local SCCP user part but no pointcode and no GT or SSN included", msg));
+                    logger.warn(String.format("Received SCCPMessage=%s for routing, but no Remote SubSystem = %d resource defined ", msg, ssn));
                 }
-                this.sendSccpError(msg, ReturnCauseValue.NO_TRANSLATION_FOR_NATURE);
-                return;
-            }
-
-            if (calledPartyAddress.isTranslated()) {
-                // Called address already translated once. This is loop
-                // condition and error
-                logger.error(String.format("Dropping message. Received SCCPMessage=%s for Routing, but CalledPartyAddress is already translated once", msg));
+                remoteSpc.messagesFailed.increment();
                 this.sendSccpError(msg, ReturnCauseValue.SCCP_FAILURE);
                 return;
             }
+            if (remoteSsn.isRemoteSsnProhibited()) {
+                if (logger.isEnabledFor(Level.WARN)) {
+                    logger.warn(String.format("Routing of Sccp Message=%s failed as Remote SubSystem = %d is prohibited ", msg, ssn));
+                }
+                remoteSpc.messagesFailed.increment();
+                this.sendSccpError(msg, ReturnCauseValue.SUBSYSTEM_FAILURE);
+                return;
+            }
+        }
 
-            this.translationFunction(msg);
+        // if the GT is present but no SSN or a zero SSN is present (case 2 b) of 2.2.2), then the DPC identifies where the
+        // global title translation occurs. The called party address provided shall contain this GT and the routing
+        // indicator shall be set to "Route on GT"; See 2.2.2.1 point 3 of ITU-T Q.714
+        this.sendMessageToMtp(msg, remoteSpc);
+    }
+
+    /** @param fromMtp the message comes directly from MTP: the SCMG is told if the subsystem is not available, so that it can answer with an SSP */
+    private void deliverToLocalSubsystem(SccpAddressedMessageImpl msg, int ssn, boolean fromMtp) throws IOException {
+        if (ssn == 1) {
+            // This is for management
+            if (msg instanceof SccpDataMessage) {
+                this.sccpManagement.onManagementMessage((SccpDataMessage) msg);
+            }
+            return;
+        }
+
+        SccpListener listener = this.sccpProviderImpl.getSccpListener(ssn);
+        if (listener == null) {
+            if (fromMtp) {
+                // SCCP user with received SSN is not available - Notify Management
+                this.sccpManagement.recdMsgForProhibitedSsn(msg, ssn);
+            }
+            if (logger.isEnabledFor(Level.WARN)) {
+                logger.warn(String.format("Received SccpMessage=%s %s but the SSN is not available for local routing", msg, fromMtp ? "from MTP" : "for routing"));
+            }
+            this.sendSccpError(msg, ReturnCauseValue.SUBSYSTEM_FAILURE);
+            return;
+        }
+
+        try {
+            // JIC: user may behave bad and throw something here.
+            if (msg instanceof SccpDataMessage) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug(String.format("Local deliver : SCCP Data Message=%s", msg));
+                }
+                this.deliverMessageToSccpUser(listener, (SccpDataMessage) msg);
+            } else if (msg instanceof SccpNoticeMessage) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug(String.format("Local deliver : SCCP Notice Message=%s", msg));
+                }
+                listener.onNotice((SccpNoticeMessage) msg);
+            } else {
+                // TODO: process connection-oriented messages
+            }
+        } catch (Exception e) {
+            if (logger.isEnabledFor(Level.WARN)) {
+                logger.warn(String.format("Exception from the listener side when delivering SccpData to ssn=%d: Message=%s", ssn, msg), e);
+            }
         }
     }
 
@@ -742,31 +567,39 @@ public class SccpRoutingControl {
             listener.onMessage(msg);
         } else {
             // we need to make asynch delivering for local user originated messages
-            int seqControl = msg.getSls();
-            SccpTransferDeliveryHandler hdl = new SccpTransferDeliveryHandler(msg, listener);
-            seqControl = seqControl & this.sccpStackImpl.slsFilter;
-            this.sccpStackImpl.msgDeliveryExecutors[this.sccpStackImpl.slsTable[seqControl]].execute(hdl);
+            int seqControl = msg.getSls() & this.sccpStackImpl.slsFilter;
+            this.sccpStackImpl.msgDeliveryExecutors[this.sccpStackImpl.slsTable[seqControl]].execute(() -> this.deliverLocalMessage(listener, msg));
+        }
+    }
+
+    private void deliverLocalMessage(SccpListener listener, SccpDataMessage msg) {
+        if (!this.sccpStackImpl.isStarted()) {
+            logger.error(String.format("Received SccpDataMessage=%s but SccpStack is not started. Message will be dropped", msg));
+            return;
+        }
+        try {
+            listener.onMessage(msg);
+        } catch (Exception e) {
+            logger.error("Exception while delivering system messages to the SCCP-user: ", e);
         }
     }
 
     private void sendMessageToMtp(SccpAddressedMessageImpl msg, RemoteSignalingPointCodeImpl remoteSpc) throws IOException {
-
+        if (logger.isDebugEnabled()) {
+            logger.debug(String.format("Tx : SCCP Message=%s", msg));
+        }
         msg.setOutgoingDpc(msg.getCalledPartyAddress().getSignalingPointCode());
 
-//		if (msg.getSccpCreatesSls()) {
-//			msg.setSls(this.sccpStackImpl.newSls());
-//		}
-
-        ReturnCauseValue er;
+        ReturnCauseValue error;
         boolean sent = false;
         try {
-            er = this.send(msg);
-            sent = er == null;
+            error = this.send(msg);
+            sent = error == null;
         } finally {
             (sent ? remoteSpc.messagesSent : remoteSpc.messagesFailed).increment();
         }
-        if (er != null) {
-            this.sendSccpError(msg, er);
+        if (error != null) {
+            this.sendSccpError(msg, error);
         }
     }
 
@@ -776,75 +609,47 @@ public class SccpRoutingControl {
         // sending only if "ReturnMessageOnError" flag of the origin message
         if (!msg.getReturnMessageOnError())
             return;
+        // TODO: Implement return errors for connection-oriented messages
+        if (!(msg instanceof SccpDataMessageImpl))
+            return;
 
         // in case we did not consume and this message has arrived from
         // other end.... we have to reply in some way Q.714 4.2 for now
-        SccpNoticeMessageImpl ans = null;
-        // not sure if its proper
-        ReturnCause returnCause = ((ParameterFactoryImpl) this.sccpProviderImpl.getParameterFactory()).createReturnCause(returnCauseInt);
-        if (msg instanceof SccpDataMessageImpl) {
-            SccpDataMessageImpl msgData = (SccpDataMessageImpl) msg;
-            HopCounter hopCounter = msgData.getHopCounter();
-            if (hopCounter != null && hopCounter.getValue() <= HopCounter.COUNT_LOW) {
-                // Q.713 3.18: 15 to 1; the exhausted counter of a hop counter violation would make the XUDTS invalid
-                hopCounter = new HopCounterImpl(HopCounter.COUNT_HIGH);
+        SccpNoticeMessageImpl notice = this.createNotice((SccpDataMessageImpl) msg, returnCauseInt);
+        if (msg.getIsMtpOriginated()) {
+            // send to MTP3
+            if (logger.isDebugEnabled()) {
+                logger.debug(String.format("sendSccpError to a remote user: SCCP Message=%s", msg));
             }
-            ans = (SccpNoticeMessageImpl) messageFactory.createNoticeMessage(msg.getType(), returnCause, msg.getCallingPartyAddress(),
-                    msg.getCalledPartyAddress(), msgData.getData(), hopCounter, msgData.getImportance());
-        } else {
-            // TODO: Implement return errors for connection-oriented messages
+            this.route(notice);
+            return;
         }
 
-        if (ans != null) {
-            if (msg.getIsMtpOriginated()) {
-
-                // send to MTP3
-                if (logger.isDebugEnabled()) {
-                    logger.debug(String.format("sendSccpError to a remote user: SCCP Message=%s", msg));
-                }
-                this.route(ans);
-            } else {
-
-                // deliver locally
-                if (logger.isDebugEnabled()) {
-                    logger.debug(String.format("sendSccpError to a local user: SCCP Message=%s", msg));
-                }
-                SccpListener listener = this.sccpProviderImpl.getSccpListener(msg.getOriginLocalSsn());
-                if (listener != null) {
-                    try {
-                        listener.onNotice(ans);
-                    } catch (Exception e) {
-                        if (logger.isEnabledFor(Level.WARN)) {
-                            logger.warn(String.format("Exception from the listener side when delivering SccpNotice to ssn=%d: Message=%s", msg.getOriginLocalSsn(), msg), e);
-                        }
-                    }
+        // deliver locally
+        if (logger.isDebugEnabled()) {
+            logger.debug(String.format("sendSccpError to a local user: SCCP Message=%s", msg));
+        }
+        SccpListener listener = this.sccpProviderImpl.getSccpListener(msg.getOriginLocalSsn());
+        if (listener != null) {
+            try {
+                listener.onNotice(notice);
+            } catch (Exception e) {
+                if (logger.isEnabledFor(Level.WARN)) {
+                    logger.warn(String.format("Exception from the listener side when delivering SccpNotice to ssn=%d: Message=%s", msg.getOriginLocalSsn(), msg), e);
                 }
             }
         }
     }
 
-    private class SccpTransferDeliveryHandler implements Runnable {
-        private SccpDataMessage msg;
-        private SccpListener listener;
-
-        public SccpTransferDeliveryHandler(SccpDataMessage msg, SccpListener listener) {
-            this.msg = msg;
-            this.listener = listener;
+    /** The UDTS, XUDTS or LUDTS that returns the message to its originator. */
+    private SccpNoticeMessageImpl createNotice(SccpDataMessageImpl msg, ReturnCauseValue cause) {
+        ReturnCause returnCause = ((ParameterFactoryImpl) this.sccpProviderImpl.getParameterFactory()).createReturnCause(cause);
+        HopCounter hopCounter = msg.getHopCounter();
+        if (hopCounter != null && hopCounter.getValue() <= HopCounter.COUNT_LOW) {
+            // Q.713 3.18: 15 to 1; the exhausted counter of a hop counter violation would make the XUDTS invalid
+            hopCounter = new HopCounterImpl(HopCounter.COUNT_HIGH);
         }
-
-        @Override
-        public void run() {
-            if (sccpStackImpl.isStarted()) {
-                try {
-                    listener.onMessage(msg);
-                } catch (Exception e) {
-                    logger.error("Exception while delivering system messages to the SCCP-user: ", e);
-                }
-            } else {
-                logger.error(String.format("Received SccpDataMessage=%s but SccpStack is not started. Message will be dropped",
-                        msg));
-            }
-        }
+        return (SccpNoticeMessageImpl) messageFactory.createNoticeMessage(msg.getType(), returnCause, msg.getCallingPartyAddress(),
+                msg.getCalledPartyAddress(), msg.getData(), hopCounter, msg.getImportance());
     }
 }
-

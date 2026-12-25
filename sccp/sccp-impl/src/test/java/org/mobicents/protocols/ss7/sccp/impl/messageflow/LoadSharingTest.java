@@ -25,6 +25,7 @@ package org.mobicents.protocols.ss7.sccp.impl.messageflow;
 import static org.junit.Assert.assertEquals;
 
 import org.mobicents.protocols.ss7.indicator.RoutingIndicator;
+import org.mobicents.protocols.ss7.mtp.Mtp3StatusCause;
 import org.mobicents.protocols.ss7.sccp.LoadSharingAlgorithm;
 import org.mobicents.protocols.ss7.sccp.OriginationType;
 import org.mobicents.protocols.ss7.sccp.RuleType;
@@ -315,5 +316,58 @@ public class LoadSharingTest extends SccpHarness {
         Thread.sleep(100);
 
     }
-}
 
+    /**
+     * Rules that route on GT, primary at stack 2, secondary at 12. The SCCP of the primary is reported unavailable
+     * (MTP-STATUS): the secondary takes all messages until the primary is back. With both unavailable the messages are
+     * still sent.
+     */
+    @Test
+    public void testUnavailableRemoteSccpIsAvoided() throws Exception {
+        GlobalTitle gt = GlobalTitle.getInstance(1, "111111");
+        a1 = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack1PC(), null, 8);
+        sccpStack1.getRouter().addPrimaryAddress(1, new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_GLOBAL_TITLE, getStack2PC(), gt, 0));
+        sccpStack1.getRouter().addBackupAddress(1, new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_GLOBAL_TITLE, 12, gt, 0));
+        SccpAddress pattern = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_GLOBAL_TITLE, 0, gt, 0);
+
+        for (RuleType type : new RuleType[]{RuleType.Dominant, RuleType.Loadshared, RuleType.Sgls}) {
+            sccpStack1.getRouter().addRule(1, type, LoadSharingAlgorithm.Bit4, OriginationType.ALL, pattern, "K", 1, 1);
+            String allUp = type == RuleType.Dominant ? "4/0" : "2/2";
+            assertEquals(type + ", both up", allUp, sendFour(gt));
+
+            this.mtp3UserPart1.sendStatusMessageToLocalUser(getStack2PC(), Mtp3StatusCause.UserPartUnavailability_InaccessibleRemoteUser, 0);
+            waitForSccpProhibited(1, true);
+            assertEquals(type + ", primary SCCP inaccessible", "0/4", sendFour(gt));
+
+            this.mtp3UserPart1.sendStatusMessageToLocalUser(12, Mtp3StatusCause.UserPartUnavailability_UnequippedRemoteUser, 0);
+            waitForSccpProhibited(2, true);
+            assertEquals(type + ", no SCCP available", allUp, sendFour(gt));
+
+            sccpStack1.getSccpManagement().allowRemoteSsn(getStack2PC(), 1);     // SSA for SSN 1
+            assertEquals(type + ", primary back by SSA", "4/0", sendFour(gt));
+
+            this.mtp3UserPart1.sendResumeMessageToLocalUser(12);
+            waitForSccpProhibited(2, false);
+            assertEquals(type + ", secondary back by RESUME", allUp, sendFour(gt));
+            sccpStack1.getRouter().removeRule(1);
+        }
+    }
+
+    private void waitForSccpProhibited(int rspId, boolean prohibited) throws Exception {
+        long end = System.currentTimeMillis() + 5000;
+        while (resource1.getRemoteSpc(rspId).isRemoteSccpProhibited() != prohibited && System.currentTimeMillis() < end)
+            Thread.sleep(5);
+        assertEquals(prohibited, resource1.getRemoteSpc(rspId).isRemoteSccpProhibited());
+    }
+
+    /** Sends 4 messages, SLS bit 4 and bit 0 alternating; returns how many went to the primary / the secondary. */
+    private String sendFour(GlobalTitle gt) throws Exception {
+        long primary = resource1.getRemoteSpc(1).getMessagesSent();
+        long secondary = resource1.getRemoteSpc(2).getMessagesSent();
+        for (int sls : new int[]{0, 17, 2, 19}) {
+            SccpAddress called = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_GLOBAL_TITLE, 0, gt, 0);
+            sccpProvider1.send(this.sccpProvider1.getMessageFactory().createDataMessageClass1(called, a1, getDataSrc(), sls, 8, false, null, null));
+        }
+        return (resource1.getRemoteSpc(1).getMessagesSent() - primary) + "/" + (resource1.getRemoteSpc(2).getMessagesSent() - secondary);
+    }
+}

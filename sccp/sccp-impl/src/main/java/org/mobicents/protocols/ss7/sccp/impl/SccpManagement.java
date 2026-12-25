@@ -496,6 +496,10 @@ public class SccpManagement {
         }
 
         remoteSsn.setRemoteSsnProhibited(isProhibited);
+        if (logger.isEnabledFor(Level.WARN)) {
+            logger.warn(String.format("Remote SSN=%d (pc=%d) is %s", remoteSsn.getRemoteSsn(), remoteSsn.getRemoteSpc(),
+                    isProhibited ? "prohibited" : "allowed"));
+        }
 
         Map<Integer, SccpListener> lstrs = this.sccpProviderImpl.getAllSccpListeners();
         for (SccpListener listener : lstrs.values()) {
