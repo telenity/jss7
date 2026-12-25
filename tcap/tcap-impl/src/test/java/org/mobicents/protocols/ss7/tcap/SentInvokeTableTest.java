@@ -374,6 +374,7 @@ public class SentInvokeTableTest extends SccpHarness {
     // a ReturnError with a wrong id answers the dialog's only invoke ever sent; ReturnResultLast stays strict
     @Test
     public void returnErrorWithWrongIdMatchesTheOnlyInvoke() throws Exception {
+        tcapStack1.setLenientReturnErrorInvokeId(true);
         DialogImpl dialog = newDialog();
         InvokeImpl inv = invoke(provider, -22);
         dialog.sendComponent(inv);
@@ -391,9 +392,28 @@ public class SentInvokeTableTest extends SccpHarness {
         assertGone(dialog, -22);
     }
 
+    // by default the same error is rejected and the invoke stays pending for the right id
+    @Test
+    public void returnErrorWithWrongIdRejectedByDefault() throws Exception {
+        DialogImpl dialog = newDialog();
+        InvokeImpl inv = invoke(provider, 80);
+        dialog.sendComponent(inv);
+        dialog.send(provider.getDialogPrimitiveFactory().createBegin(dialog));
+
+        List<Component> out = dialog.processOperationsState(Collections.<Component> singletonList(returnError(1)));
+        assertEquals(ReturnErrorProblemType.UnrecognizedInvokeID,
+                ((Reject) out.get(0)).getProblem().getReturnErrorProblemType());
+        assertEquals(OperationState.Sent, inv.getState());
+
+        out = dialog.processOperationsState(Collections.<Component> singletonList(returnError(80)));
+        assertEquals(ComponentType.ReturnError, out.get(0).getType());
+        assertEquals(OperationState.Idle, inv.getState());
+    }
+
     // a second invoke sent: a late error may answer the first, ended one, so a wrong id is rejected
     @Test
     public void returnErrorWithWrongIdRejectedAfterTwoInvokes() throws Exception {
+        tcapStack1.setLenientReturnErrorInvokeId(true);
         DialogImpl dialog = newDialog();
         InvokeImpl first = invoke(provider, 5);
         InvokeImpl second = invoke(provider, 6);
@@ -410,6 +430,7 @@ public class SentInvokeTableTest extends SccpHarness {
     // only a lone error answering a class 1/2 invoke is matched
     @Test
     public void returnErrorWithWrongIdNotMatchedWhenNotLoneOrNotExpected() throws Exception {
+        tcapStack1.setLenientReturnErrorInvokeId(true);
         DialogImpl dialog = newDialog();
         InvokeImpl inv = invoke(provider, -22);
         dialog.sendComponent(inv);

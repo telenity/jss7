@@ -79,6 +79,7 @@ Parameters are built with `Parameter` objects or by encoding an ASN.1 structure 
 | `setDialogIdRangeStart` / `End` | Local transaction id range, useful when several stacks share a peer | 1 to 1048575 (`0xFFFFF`) |
 | `setPreviewMode` | Decode traffic passively without sending anything, for monitoring | `false` |
 | `setDoNotSendProtocolVersion` | Omit the protocol version from the dialogue portion, for peers that reject it | `false` |
+| `setLenientReturnErrorInvokeId` | Match a lone `ReturnError` with an unknown invoke id to the only invoke sent in the dialog, for peers that put a fixed id (0 or 1) into errors; `false` rejects it | `false` |
 
 Defaults are read from the stack after `start()`; check `TCAPStackImpl` if you rely on an exact value.
 

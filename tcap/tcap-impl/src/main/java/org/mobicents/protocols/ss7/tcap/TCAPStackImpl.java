@@ -62,6 +62,7 @@ public class TCAPStackImpl implements TCAPStack {
     private boolean doNotSendProtocolVersion;
     private volatile boolean forwardEnabled;
     private volatile boolean acceptingIncomingDialogs = true;
+    private volatile boolean lenientReturnErrorInvokeId;
 
     public TCAPStackImpl() {
         super();
@@ -262,6 +263,16 @@ public class TCAPStackImpl implements TCAPStack {
     @Override
     public boolean getAcceptingIncomingDialogs() {
         return acceptingIncomingDialogs;
+    }
+
+    @Override
+    public void setLenientReturnErrorInvokeId(boolean val) {
+        lenientReturnErrorInvokeId = val;
+    }
+
+    @Override
+    public boolean getLenientReturnErrorInvokeId() {
+        return lenientReturnErrorInvokeId;
     }
 
 }

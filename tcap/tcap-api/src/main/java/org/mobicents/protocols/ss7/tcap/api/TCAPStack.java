@@ -149,4 +149,13 @@ public interface TCAPStack {
 
     boolean getAcceptingIncomingDialogs();
 
+    /**
+     * On: a lone ReturnError with an unknown invoke id is delivered as the answer to the pending invoke when that is the
+     * only one ever sent in the dialog, for peers that put a fixed id (0 or 1) into errors. Off: it is rejected as
+     * unrecognized invoke id (Q.774). Off by default; ReturnResult is always strict.
+     */
+    void setLenientReturnErrorInvokeId(boolean val);
+
+    boolean getLenientReturnErrorInvokeId();
+
 }

@@ -1605,7 +1605,8 @@ public class DialogImpl implements Dialog {
                     break;
 
                 case ReturnError:
-                    if (invoke == null && components.size() == 1 && this.invokesSent == 1
+                    if (invoke == null && this.provider.getStack().getLenientReturnErrorInvokeId()
+                            && components.size() == 1 && this.invokesSent == 1
                             && this.operationsSent.size() == 1 && this.operationsSent.get(0).isErrorReported()) {
                         // Some peers put a fixed invoke id (0 or 1) into a ReturnError. With one invoke ever sent in
                         // the dialog, still pending and expecting errors, a lone error can only answer it: deliver it
