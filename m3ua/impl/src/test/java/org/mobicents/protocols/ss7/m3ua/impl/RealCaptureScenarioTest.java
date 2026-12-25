@@ -4,6 +4,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.mobicents.protocols.ss7.m3ua.ExchangeType;
 import org.mobicents.protocols.ss7.m3ua.Functionality;
+import org.mobicents.protocols.ss7.m3ua.IPSPType;
 import org.mobicents.protocols.ss7.m3ua.impl.message.mgmt.NotifyImpl;
 import org.mobicents.protocols.ss7.m3ua.impl.message.ssnm.DestinationAvailableImpl;
 import org.mobicents.protocols.ss7.m3ua.impl.message.ssnm.DestinationStateAuditImpl;
@@ -384,6 +385,169 @@ public class RealCaptureScenarioTest {
         assertTrue(mgmt.resumed.isEmpty());
     }
 
+    /**
+     * Lab, 24-12-2026: the SCTP association to one STP is lost (SHUTDOWN). Its DPC is paused at once, so SCCP uses the
+     * other STP; T(r) expiry adds no second PAUSE.
+     */
+    @Test
+    public void lostAssociationPausesWithoutWaitingForTr() throws Exception {
+        AsImpl as1 = newAs("AS_1", 1001);
+        AsImpl as2 = newAs("AS_2", 1002);
+        AspImpl asp1 = activate(as1);
+        activate(as2);
+        mgmt.clear();
+
+        lose(asp1);
+        assertEquals(AsState.PENDING, peerState(as1));
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+        assertSame(as2, routes.getAsForRoute(1002, -1, -1, 0));
+
+        as1.getPeerFSM().tick(System.currentTimeMillis() + 3000);
+        assertEquals(AsState.DOWN, peerState(as1));
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+    }
+
+    /** The association is back within T(r): RESUME comes with our ASP Active Ack, once. */
+    @Test
+    public void associationBackWithinTrResumes() throws Exception {
+        AsImpl as = newAs("AS_1", 1001);
+        AspImpl asp = activate(as);
+        mgmt.clear();
+
+        lose(asp);
+        reconnect(asp);
+        assertTrue(mgmt.resumed.isEmpty());
+        sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE_ACK));
+        sg(asp, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_ACTIVE));
+
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+        assertEquals(Collections.singletonList(1001), mgmt.resumed);
+        assertSame(as, routes.getAsForRoute(1001, -1, -1, 0));
+    }
+
+    /** At an IPSP server T(r) is ours: the peer is back within it, so the user hears nothing. */
+    @Test
+    public void serverSideStillWaitsForTr() throws Exception {
+        AsImpl as = new AsImpl("AS_S", null, null, 1, Functionality.IPSP, ExchangeType.SE, IPSPType.SERVER, null);
+        as.setM3UAManagement(mgmt);
+        mgmt.appServers.add(as);
+        routes.addRoute(1001, -1, -1, "AS_S");
+        AspFactoryImpl factory = new AspFactoryImpl();
+        factory.setFunctionality(Functionality.IPSP);
+        factory.setExchangeType(ExchangeType.SE);
+        factory.setIpspType(IPSPType.SERVER);
+        factory.setM3UAManagement(mgmt);
+        factory.started = true;
+        AspImpl asp = factory.createAsp();
+        asp.setAs(as);
+        as.appServerProcs.add(asp);
+        asp.getPeerFSM().signal(TransitionState.COMM_UP);
+        sg(asp, msg(MessageClass.ASP_STATE_MAINTENANCE, MessageType.ASP_UP));
+        sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE));
+        assertEquals(Collections.singletonList(1001), mgmt.resumed);
+        mgmt.clear();
+
+        lose(asp);
+        assertTrue(mgmt.paused.isEmpty());
+        asp.getPeerFSM().signal(TransitionState.COMM_UP);
+        sg(asp, msg(MessageClass.ASP_STATE_MAINTENANCE, MessageType.ASP_UP));
+        sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE));
+
+        assertTrue(mgmt.paused.isEmpty());
+        assertSame(as, routes.getAsForRoute(1001, -1, -1, 0));
+    }
+
+    /** One DPC over two ASs: PAUSE only when the last of the two associations is lost. */
+    @Test
+    public void lostAssociationDoesNotPauseWhileAnotherAsServesTheDpc() throws Exception {
+        AspImpl asp1 = activate(newAs("AS_1", 1001));
+        AspImpl asp2 = activate(newAs("AS_2", 1001));
+        mgmt.clear();
+
+        lose(asp1);
+        assertTrue(mgmt.paused.isEmpty());
+        lose(asp2);
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+    }
+
+    /** One AS with two ASPs: PAUSE with the last association, once, also when its loss is reported again. */
+    @Test
+    public void lastAssociationOfAnAsPausesOnce() throws Exception {
+        AsImpl as = newAs("AS_1", 1001);
+        AspImpl asp1 = activate(as);
+        AspImpl asp2 = activate(as);
+        mgmt.clear();
+
+        lose(asp1);
+        assertTrue(mgmt.paused.isEmpty());
+        lose(asp2);
+        lose(asp2);
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+    }
+
+    /** The other AS is up but has reported DUNA: it does not hold off the PAUSE; its DAVA resumes the DPC. */
+    @Test
+    public void lostAssociationPausesWhenTheOtherAsReportedDuna() throws Exception {
+        AspImpl asp1 = activate(newAs("AS_1", 1001));
+        AsImpl as2 = newAs("AS_2", 1001);
+        AspImpl asp2 = activate(as2);
+        mgmt.clear();
+
+        sg(asp2, duna(1001));
+        assertTrue(mgmt.paused.isEmpty());
+        lose(asp1);
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+        sg(asp2, dava(1001));
+        assertEquals(Collections.singletonList(1001), mgmt.resumed);
+        assertSame(as2, routes.getAsForRoute(1001, -1, -1, 0));
+    }
+
+    /** DUNA, then the association is lost and back within T(r): the DPC stays paused until the DAVA. */
+    @Test
+    public void dunaBeforeTheLossIsKeptWithinTr() throws Exception {
+        AspImpl asp = activate(newAs("AS_1", 1001));
+        mgmt.clear();
+
+        sg(asp, duna(1001));
+        lose(asp);
+        reconnect(asp);
+        sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE_ACK));
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+        assertTrue(mgmt.resumed.isEmpty());
+
+        sg(asp, dava(1001));
+        assertEquals(Collections.singletonList(1001), mgmt.resumed);
+    }
+
+    /** RFC 4666 4.5.1: after a reconnect the SG reports DUNA before its ASP Active Ack. The DPC is paused already: no second PAUSE. */
+    @Test
+    public void dunaAfterTheReconnectDoesNotPauseAgain() throws Exception {
+        AspImpl asp = activate(newAs("AS_1", 1001));
+        mgmt.clear();
+
+        lose(asp);
+        reconnect(asp);
+        sg(asp, duna(1001));
+        sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE_ACK));
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+        assertTrue(mgmt.resumed.isEmpty());
+
+        sg(asp, dava(1001));
+        assertEquals(Collections.singletonList(1001), mgmt.resumed);
+    }
+
+    /** Before the first activation the user has heard nothing: a lost association adds no PAUSE, a DUNA does. */
+    @Test
+    public void onlyDunaPausesBeforeTheFirstActivation() throws Exception {
+        AspImpl asp = connect(newAs("AS_1", 1001));
+
+        lose(asp);
+        assertTrue(mgmt.paused.isEmpty());
+        reconnect(asp);
+        sg(asp, duna(1001));
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+    }
+
     /** A route added at runtime (planned UI) to an AS that is already up is resumed. */
     @Test
     public void routeAddedWhileAsActiveIsResumed() throws Exception {
@@ -498,6 +662,17 @@ public class RealCaptureScenarioTest {
         AsImpl as = (AsImpl) asp.getAs();
         as.getPeerFSM().setAttribute(AsImpl.ATTRIBUTE_ASP, asp);
         as.getPeerFSM().signal(TransitionState.ASP_DOWN);
+    }
+
+    /** The SCTP association of the ASP is lost. */
+    private void lose(AspImpl asp) {
+        asp.getAspFactory().onCommunicationLost(new org.mobicents.protocols.sctp.netty.NettyAssociationImpl());
+    }
+
+    /** SCTP is up again and the SG has acknowledged our ASP Up; our ASP Active is sent. */
+    private void reconnect(AspImpl asp) throws Exception {
+        asp.getLocalFSM().signal(TransitionState.COMM_UP);
+        sg(asp, msg(MessageClass.ASP_STATE_MAINTENANCE, MessageType.ASP_UP_ACK));
     }
 
     private void sg(AspImpl asp, M3UAMessage message) {

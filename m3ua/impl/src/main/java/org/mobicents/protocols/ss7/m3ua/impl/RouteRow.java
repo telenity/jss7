@@ -38,8 +38,10 @@ import org.mobicents.protocols.ss7.mtp.Mtp3ResumePrimitive;
 public class RouteRow implements AsStateListener {
     private static final Logger logger = Logger.getLogger(RouteRow.class);
 
+    private static final int NOTHING_SENT = -1;
+
     // last primitive sent for this DPC; M3UARouteManagement updates it with every PAUSE/RESUME it sends
-    volatile int mtp3Status = Mtp3PausePrimitive.PAUSE;
+    volatile int mtp3Status = NOTHING_SENT;
     private Set<AsImpl> servedByAsSet;
     // AS that sent DUNA for this DPC (RFC 4666 3.4.1: unreachable via that SG). In-memory only.
     private final Set<AsImpl> unreachableVia = ConcurrentHashMap.newKeySet();
@@ -123,8 +125,8 @@ public class RouteRow implements AsStateListener {
         M3UARouteManagement routes = this.m3uaManagement.getRouteManagement();
         synchronized (routes.routeLock) {
             this.unreachableVia.remove(asImpl);
-            // Send MTP3 PAUSE to MTP3 user only if its not already sent for this DPC
-            if (this.mtp3Status != Mtp3Primitive.PAUSE) {
+            // Send MTP3 PAUSE to MTP3 user only after a RESUME for this DPC
+            if (this.mtp3Status == Mtp3Primitive.RESUME) {
                 for (AsImpl asImplTmp : this.servedByAsSet) {
                     if (this.unreachableVia.contains(asImplTmp)) {
                         continue; // up, but reported DUNA for this DPC

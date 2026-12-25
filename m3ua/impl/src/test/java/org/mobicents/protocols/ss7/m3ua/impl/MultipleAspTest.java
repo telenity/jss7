@@ -406,8 +406,10 @@ public class MultipleAspTest {
 
         // stp1 link goes down
         serverStp1.stop();
-        waitFor("STP1 AS out of service", () -> !isActive(client.localAsStp1));
+        waitFor("lost association pauses DPC1", () -> mtp3UserPartListener.getMtp3PausePrimitive() != null);
+        mtp3UserPartListener.reset();
 
+        // DPC1 is not routed via STP2: its DUNA adds no PAUSE
         client.sendDunaFromStp2(DPC1);
 
         // send test messages
@@ -472,7 +474,7 @@ public class MultipleAspTest {
 
         // stp1 link goes down
         serverStp1.stop();
-        waitFor("T(r) expiry pauses DPC1", () -> mtp3UserPartListener.getMtp3PausePrimitive() != null);
+        waitFor("lost association pauses DPC1", () -> mtp3UserPartListener.getMtp3PausePrimitive() != null);
 
         // stp1 link goes up
         serverStp1.start();

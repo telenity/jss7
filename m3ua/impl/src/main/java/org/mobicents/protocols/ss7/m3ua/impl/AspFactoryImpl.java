@@ -590,6 +590,8 @@ public class AspFactoryImpl implements AssociationListener, XMLSerializable, Asp
                     asPeerFSM.setAttribute(AsImpl.ATTRIBUTE_ASP, aspImpl);
                     asPeerFSM.signal(TransitionState.ASP_DOWN);
                 }
+
+                this.m3UAManagementImpl.getRouteManagement().onAssociationLost(asImpl);
             } catch (UnknownTransitionException e) {
                 logger.error("ASP_DOWN failed", e);
             }

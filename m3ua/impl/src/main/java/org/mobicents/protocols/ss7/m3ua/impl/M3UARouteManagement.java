@@ -381,8 +381,30 @@ public class M3UARouteManagement {
                         dpc, asImpl.getName()));
                 return;
             }
+            if (row.mtp3Status == Mtp3Primitive.PAUSE) {
+                return; // the user knows already, e.g. from the loss of the association
+            }
             row.mtp3Status = Mtp3Primitive.PAUSE;
             this.m3uaManagement.deliverToLocalUser(new Mtp3PausePrimitive(dpc));
+        }
+    }
+
+    /**
+     * RFC 4666 4.3.3: an association of asImpl is gone, so the ASP pauses the DPCs no active AS reaches any more. It
+     * does not wait for T(r), so that SCCP can switch to its backup. With single exchange an SGP or IPSP server still
+     * waits: T(r) is its timer. DUNA marks stay until T(r) expires (RouteRow.onAsInActive).
+     */
+    void onAssociationLost(AsImpl asImpl) {
+        if (!usesPeerFsm(asImpl)) {
+            return;
+        }
+        synchronized (this.routeLock) {
+            for (RouteRow row : this.routeTable.values()) {
+                if (row.isServedBy(asImpl) && row.mtp3Status == Mtp3Primitive.RESUME && !row.isReachableViaActiveAs()) {
+                    row.mtp3Status = Mtp3Primitive.PAUSE;
+                    this.m3uaManagement.deliverToLocalUser(new Mtp3PausePrimitive(row.getDpc()));
+                }
+            }
         }
     }
 
@@ -391,7 +413,7 @@ public class M3UARouteManagement {
         synchronized (this.routeLock) {
             RouteRow row = this.routeTable.get(dpc);
             // Inactive AS: RouteRow resumes when it goes active. RFC 4666 1.3.2.5: inform only on change (SGs re-send
-            // DAVA unsolicited); no PAUSE counterpart, as the initial PAUSE status is never sent to the user.
+            // DAVA unsolicited).
             boolean resume = this.isAsActive(asImpl) && (row == null || row.mtp3Status != Mtp3Primitive.RESUME);
             if (row != null) {
                 row.getUnreachableVia().remove(asImpl);
