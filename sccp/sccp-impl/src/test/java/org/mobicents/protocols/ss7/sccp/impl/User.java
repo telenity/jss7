@@ -23,8 +23,8 @@
 package org.mobicents.protocols.ss7.sccp.impl;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.mobicents.protocols.ss7.sccp.RemoteSccpStatus;
 import org.mobicents.protocols.ss7.sccp.SccpListener;
@@ -47,7 +47,7 @@ public class User implements SccpListener {
     protected SccpAddress dest;
     protected int ssn;
     //protected SccpMessage msg;
-    protected List<SccpMessage> messages = new ArrayList<SccpMessage>();
+    protected List<SccpMessage> messages = new CopyOnWriteArrayList<>();   // filled by a delivery thread
 
     public User(SccpProvider provider, SccpAddress address, SccpAddress dest, int ssn) {
         this.provider = provider;

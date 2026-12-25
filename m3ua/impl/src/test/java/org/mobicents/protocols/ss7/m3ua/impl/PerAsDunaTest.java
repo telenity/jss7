@@ -312,6 +312,24 @@ public class PerAsDunaTest {
         assertSame("AS2 did not report isolation", as2, routes.getAsForRoute(1002, -1, -1, 0));
     }
 
+    /** Field capture: an isolated STP sends DUNA (PC 0, mask 24) and DAVA for its own PC in one SCTP packet. */
+    @Test
+    public void davaAfterAnIsolationMaskOpensOnlyItsDpc() throws Exception {
+        routes.addRoute(DPC, -1, -1, "AS_1");
+        routes.addRoute(1001, -1, -1, "AS_1");
+        activateAll();
+        management.reset();
+
+        handler1.handleDestinationUnavailable(duna(0, (short) 24));
+        handler1.handleDestinationAvailable(dava(DPC));
+
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList(DPC, 1001)),
+                new java.util.HashSet<>(management.pausedDpcs));
+        assertEquals(1, management.resumeCount);
+        assertSame(as1, routes.getAsForRoute(DPC, -1, -1, 0));
+        assertNull(routes.getAsForRoute(1001, -1, -1, 0));
+    }
+
     @Test
     public void dunaBeforeAspActiveAckIsKept() throws Exception {
         routes.addRoute(DPC, -1, -1, "AS_1");

@@ -87,6 +87,30 @@ public class SccpAddressTest {
         assertEquals("79023700299", address.getGlobalTitle().getDigits());
     }
 
+    /**
+     * Field captures: routing prefixes with the digits a-e, mostly at the start of the called and calling GT (the
+     * subscriber digits here are made up). Relayed addresses must keep the same octets.
+     */
+    @Test
+    public void hexDigitsOfRoutingPrefixesAreKept() throws Exception {
+        assertDigits("d0199900000123", 0x12, 0x06, 0x00, 0x12, 0x04, 0x0d, 0x91, 0x99, 0x00, 0x00, 0x10, 0x32);
+        assertDigits("d0199900123", 0x12, 0x08, 0x00, 0x11, 0x04, 0x0d, 0x91, 0x99, 0x00, 0x21, 0x03);
+        assertDigits("b030199900000123", 0x12, 0x0a, 0x00, 0x12, 0x04, 0x0b, 0x03, 0x91, 0x99, 0x00, 0x00, 0x10, 0x32);
+        assertDigits("a919990000012", 0x12, 0x06, 0x00, 0x11, 0x04, 0x9a, 0x91, 0x99, 0x00, 0x00, 0x10, 0x02);
+        assertDigits("e01999000001234", 0x12, 0x06, 0x00, 0x11, 0x04, 0x0e, 0x91, 0x99, 0x00, 0x00, 0x10, 0x32, 0x04);
+        assertDigits("199d9900000123", 0x12, 0x06, 0x00, 0x12, 0x04, 0x91, 0xd9, 0x99, 0x00, 0x00, 0x10, 0x32);
+    }
+
+    private static void assertDigits(String digits, int... octets) throws Exception {
+        byte[] encoded = new byte[octets.length];
+        for (int i = 0; i < octets.length; i++) {
+            encoded[i] = (byte) octets[i];
+        }
+        SccpAddress address = SccpAddressCodec.decode(encoded);
+        assertEquals(digits, address.getGlobalTitle().getDigits());
+        assertArrayEquals(digits, encoded, SccpAddressCodec.encode(address, false));
+    }
+
     @Test
     public void testDecode2() throws Exception {
         SccpAddress address = SccpAddressCodec.decode(new byte[]{0x42, 0x08});

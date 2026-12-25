@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mobicents.protocols.asn.AsnInputStream;
 import org.mobicents.protocols.ss7.indicator.RoutingIndicator;
 import org.mobicents.protocols.ss7.sccp.RemoteSccpStatus;
 import org.mobicents.protocols.ss7.sccp.SccpListener;
@@ -40,6 +41,7 @@ import org.mobicents.protocols.ss7.sccp.SignallingPointStatus;
 import org.mobicents.protocols.ss7.sccp.impl.SccpHarness;
 import org.mobicents.protocols.ss7.sccp.message.SccpDataMessage;
 import org.mobicents.protocols.ss7.sccp.message.SccpNoticeMessage;
+import org.mobicents.protocols.ss7.sccp.parameter.ReturnCauseValue;
 import org.mobicents.protocols.ss7.sccp.parameter.SccpAddress;
 import org.mobicents.protocols.ss7.tcap.api.TCListener;
 import org.mobicents.protocols.ss7.tcap.api.tc.component.InvokeClass;
@@ -51,12 +53,20 @@ import org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TCNoticeIndication;
 import org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TCPAbortIndication;
 import org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TCUniIndication;
 import org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TCUserAbortIndication;
+import org.mobicents.protocols.ss7.tcap.asn.AbortSourceType;
+import org.mobicents.protocols.ss7.tcap.asn.DialogResponseAPDU;
+import org.mobicents.protocols.ss7.tcap.asn.TcapFactory;
 import org.mobicents.protocols.ss7.tcap.asn.Utils;
 import org.mobicents.protocols.ss7.tcap.asn.comp.Component;
 import org.mobicents.protocols.ss7.tcap.asn.comp.Invoke;
 import org.mobicents.protocols.ss7.tcap.asn.comp.OperationCode;
+import org.mobicents.protocols.ss7.tcap.asn.comp.PAbortCauseType;
 import org.mobicents.protocols.ss7.tcap.asn.comp.Reject;
+import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnError;
+import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnResultLast;
 import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnResultProblemType;
+import org.mobicents.protocols.ss7.tcap.asn.comp.TCContinueMessage;
+import org.mobicents.protocols.ss7.tcap.asn.comp.TCEndMessage;
 
 /**
  * A Reject from the peer for our Invoke ends that invocation, for an invoke problem and for a general problem (ITU-T
@@ -66,6 +76,10 @@ import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnResultProblemType;
 public class RemoteRejectTest extends SccpHarness {
 
     private static final byte[] PEER_TID = { 0x00, 0x00, 0x00, 0x33 };
+    /** shortMsgMT-RelayContext v3 */
+    private static final long[] MT_ACN = { 0, 4, 0, 0, 1, 0, 25, 3 };
+    /** Dialogue portion: AARE without protocol-version, accepted, for {@link #MT_ACN}. */
+    private static final String AARE_ACCEPTED = "6b262824060700118605010101a0196117a109060704000001001903a203020100a305a103020100";
 
     private SccpAddress localAddress;
     private SccpAddress peerAddress;
@@ -74,7 +88,11 @@ public class RemoteRejectTest extends SccpHarness {
     private final List<Component> received = new CopyOnWriteArrayList<>();
     private final BlockingQueue<Dialog> begun = new LinkedBlockingQueue<>();
     private final BlockingQueue<TCUserAbortIndication> userAborts = new LinkedBlockingQueue<>();
+    private final BlockingQueue<TCPAbortIndication> providerAborts = new LinkedBlockingQueue<>();
     private final BlockingQueue<Dialog> released = new LinkedBlockingQueue<>();
+    private final BlockingQueue<TCContinueIndication> continues = new LinkedBlockingQueue<>();
+    private final BlockingQueue<TCEndIndication> ends = new LinkedBlockingQueue<>();
+    private final BlockingQueue<TCNoticeIndication> notices = new LinkedBlockingQueue<>();
 
     @Before
     public void setUp() throws Exception {
@@ -212,6 +230,276 @@ public class RemoteRejectTest extends SccpHarness {
         assertEquals(d, released.poll(5, TimeUnit.SECONDS));
     }
 
+    /**
+     * Field capture: BEGIN whose AARQ has no protocol-version (DEFAULT version1, Q.773) but has user-information, with a
+     * negative invoke id (USSD, ACN networkUnstructuredSs v2; numbers replaced). The answer carries an accepting AARE.
+     */
+    @Test
+    public void beginWithoutProtocolVersionIsAccepted() throws Exception {
+        sendRaw(hex("62644804023174236b3d283b060700118605010101a030602ea109060704000001001302be21281f060704000001010101"
+                + "a014a0128007911111111111118107912222222222226c1da11b0201b702013b301304010f0405aa986c36028007911111"
+                + "11111111"));
+        Dialog d = begun.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TC-BEGIN indication", d);
+        assertArrayEquals(new long[] { 0, 4, 0, 0, 1, 0, 19, 2 }, d.getApplicationContextName().getOid());
+        assertArrayEquals(new long[] { 0, 4, 0, 0, 1, 1, 1, 1 }, d.getUserInformation().getOidValue());
+        assertEquals(1, received.size());
+        Invoke invoke = (Invoke) received.get(0);
+        assertEquals(-73, invoke.getInvokeId().intValue());
+        assertEquals(59L, invoke.getOperationCode().getLocalOperationCode().longValue());
+
+        org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TCEndRequest er = stack.getProvider()
+                .getDialogPrimitiveFactory().createEnd(d);
+        er.setTermination(org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TerminationType.Basic);
+        er.setApplicationContextName(d.getApplicationContextName());
+        d.send(er);
+        TCEndMessage end = TcapFactory.createTCEndMessage(body(pollPeer(), 0x64));
+        assertArrayEquals(hex("02317423"), end.getDestinationTransactionId());
+        DialogResponseAPDU aare = (DialogResponseAPDU) end.getDialogPortion().getDialogAPDU();
+        assertArrayEquals(new long[] { 0, 4, 0, 0, 1, 0, 19, 2 }, aare.getApplicationContextName().getOid());
+        assertEquals(org.mobicents.protocols.ss7.tcap.asn.ResultType.Accepted, aare.getResult().getResultType());
+    }
+
+    /**
+     * Field capture: a long MT-ForwardSM. BEGIN without components, first CONTINUE with only an AARE, then Invoke /
+     * ReturnResultLast pairs, the last one in the END. The dialogue portion appears only in the first message each way.
+     */
+    @Test
+    public void emptyBeginThenSegmentsInContinues() throws Exception {
+        Dialog d = begin(MT_ACN);
+        assertNull("BEGIN has a component portion", TcapFactory.createTCBeginMessage(body(pollPeer(), 0x62)).getComponent());
+
+        sendRaw(message(0x65, "480400000033", d, AARE_ACCEPTED));
+        TCContinueIndication first = continues.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TC-CONTINUE for the AARE", first);
+        assertArrayEquals(MT_ACN, first.getApplicationContextName().getOid());
+        assertNull(first.getComponents());
+
+        for (int segment = 1; segment <= 3; segment++) {
+            Invoke inv = invoke(d);
+            d.sendComponent(inv);
+            d.send(stack.getProvider().getDialogPrimitiveFactory().createContinue(d));
+            TCContinueMessage sent = TcapFactory.createTCContinueMessage(body(pollPeer(), 0x65));
+            assertArrayEquals(PEER_TID, sent.getDestinationTransactionId());
+            assertNull("dialogue portion after the first response", sent.getDialogPortion());
+            assertEquals(1, sent.getComponent().size());
+
+            String result = String.format("6c05a2030201%02x", inv.getInvokeId() & 0xFF);
+            List<Component> answer;
+            if (segment < 3) {
+                sendRaw(message(0x65, "480400000033", d, result));
+                TCContinueIndication ind = continues.poll(5, TimeUnit.SECONDS);
+                assertNotNull("no TC-CONTINUE for segment " + segment, ind);
+                answer = ind.getComponents();
+            } else {
+                sendRaw(message(0x64, "", d, result));
+                answer = pollEnd().getComponents();
+            }
+            assertEquals(1, answer.size());
+            assertTrue("segment " + segment + ": " + answer, answer.get(0) instanceof ReturnResultLast);
+            assertEquals(inv.getInvokeId(), answer.get(0).getInvokeId());
+        }
+        assertEquals(d, released.poll(5, TimeUnit.SECONDS));
+    }
+
+    /** Field capture: END with a ReturnError (absentSubscriberSM) for our Invoke and the peer's own Invoke (informServiceCentre). */
+    @Test
+    public void endWithReturnErrorAndInvokeDeliversBoth() throws Exception {
+        long[] acn = { 0, 4, 0, 0, 1, 0, 20, 2 };
+        Dialog d = stack.getProvider().getNewDialog(localAddress, peerAddress);
+        Invoke sent = invoke(d);
+        begin(d, acn, sent);
+        pollPeer();
+
+        sendRaw(message(0x64, "", d, "6b262824060700118605010101a0196117a109060704000001001402a203020100a305a103020100"
+                + String.format("6c16a3060201%02x02011b", sent.getInvokeId() & 0xFF) + "a10c02010502013f300403020240"));
+        TCEndIndication end = pollEnd();
+        assertArrayEquals(acn, end.getApplicationContextName().getOid());
+        assertEquals(2, end.getComponents().size());
+        ReturnError error = (ReturnError) end.getComponents().get(0);
+        assertEquals(sent.getInvokeId(), error.getInvokeId());
+        assertEquals(27L, error.getErrorCode().getLocalErrorCode().longValue());
+        Invoke inform = (Invoke) end.getComponents().get(1);
+        assertEquals(5, inform.getInvokeId().intValue());
+        assertEquals(63L, inform.getOperationCode().getLocalOperationCode().longValue());
+        assertEquals(d, released.poll(5, TimeUnit.SECONDS));
+    }
+
+    /** Field capture: END whose AARE has only the ACN. Q.773 makes result and diagnostic mandatory; the END is still used. */
+    @Test
+    public void endWithAareWithoutResultIsAccepted() throws Exception {
+        Dialog d = stack.getProvider().getNewDialog(localAddress, peerAddress);
+        Invoke sent = invoke(d);
+        begin(d, MT_ACN, sent);
+        pollPeer();
+
+        sendRaw(message(0x64, "", d, "6b1a2818060700118605010101a00d610ba109060704000001001903"
+                + String.format("6c05a2030201%02x", sent.getInvokeId() & 0xFF)));
+        TCEndIndication end = pollEnd();
+        assertArrayEquals(MT_ACN, end.getApplicationContextName().getOid());
+        assertEquals(1, end.getComponents().size());
+        assertTrue(end.getComponents().get(0) instanceof ReturnResultLast);
+        assertEquals(d, released.poll(5, TimeUnit.SECONDS));
+    }
+
+    /**
+     * Field capture: END whose AARE accepts the dialogue but has an empty ACN OID, plus a ReturnError (unknownSubscriber). The
+     * END cannot be decoded: the user gets only a TC-P-ABORT (Q.774 Table 7), the dialog is released and the peer gets nothing.
+     */
+    @Test
+    public void endWithEmptyAcnAndReturnErrorIsProviderAbort() throws Exception {
+        Dialog d = stack.getProvider().getNewDialog(localAddress, peerAddress);
+        Invoke sent = invoke(d);
+        begin(d, MT_ACN, sent);
+        pollPeer();
+
+        sendRaw(message(0x64, "", d, "6b1f281d060700118605010101a0126110a1020600a203020100a305a103020100"
+                + String.format("6c08a3060201%02x020101", sent.getInvokeId() & 0xFF)));
+        TCPAbortIndication ind = providerAborts.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TC-P-ABORT", ind);
+        assertEquals(PAbortCauseType.BadlyFormattedTxPortion, ind.getPAbortCause());
+        assertEquals(d, released.poll(5, TimeUnit.SECONDS));
+        assertTrue(ends.isEmpty());
+        assertTrue(received.isEmpty());
+        assertTrue(peer.isEmpty());
+    }
+
+    /** Field capture: ABORT with an ABRT (dialogue-service-user) and MAP-UserAbortInfo as user-information. */
+    @Test
+    public void userAbortDeliversItsUserInformation() throws Exception {
+        Dialog d = begin(MT_ACN);
+        pollPeer();
+
+        sendRaw(message(0x67, "", d, "6b242822060700118605010101a0176415800100be10280e060704000001010101a003a40180"));
+        TCUserAbortIndication ind = userAborts.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TC-U-ABORT", ind);
+        assertTrue(ind.IsAbrtApdu());
+        assertEquals(AbortSourceType.User, ind.getAbortSource().getAbortSourceType());
+        assertArrayEquals(new long[] { 0, 4, 0, 0, 1, 1, 1, 1 }, ind.getUserInformation().getOidValue());
+        assertArrayEquals(hex("a40180"), ind.getUserInformation().getEncodeType());
+        assertEquals(d, released.poll(5, TimeUnit.SECONDS));
+    }
+
+    /** Field captures: our BEGIN comes back in a UDTS (network congestion): TC-NOTICE, and the dialog is released. */
+    @Test
+    public void returnedBeginReleasesTheDialog() throws Exception {
+        Dialog d = begin(MT_ACN);
+        returnFromNetwork("0a06", "03070b", pollPeer());
+
+        TCNoticeIndication notice = notices.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TC-NOTICE", notice);
+        assertEquals(d, notice.getDialog());
+        assertEquals(ReturnCauseValue.NETWORK_CONGESTION, notice.getReportCause());
+        assertEquals(d, released.poll(5, TimeUnit.SECONDS));
+    }
+
+    /** Field captures: a CONTINUE comes back in an XUDTS: TC-NOTICE, and the established dialog goes on. */
+    @Test
+    public void returnedContinueKeepsTheDialog() throws Exception {
+        Dialog d = begin(MT_ACN);
+        pollPeer();
+        sendRaw(message(0x65, "480400000033", d, AARE_ACCEPTED));
+        assertNotNull("no TC-CONTINUE for the AARE", continues.poll(5, TimeUnit.SECONDS));
+        Invoke sent = invoke(d);
+        d.sendComponent(sent);
+        d.send(stack.getProvider().getDialogPrimitiveFactory().createContinue(d));
+        returnFromNetwork("12010d", "04080c00", pollPeer());
+
+        TCNoticeIndication notice = notices.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TC-NOTICE", notice);
+        assertEquals(d, notice.getDialog());
+        assertEquals(ReturnCauseValue.NO_TRANSLATION_FOR_ADDRESS, notice.getReportCause());
+
+        sendRaw(message(0x64, "", d, String.format("6c05a2030201%02x", sent.getInvokeId() & 0xFF)));
+        assertEquals(1, pollEnd().getComponents().size());
+    }
+
+    /** Field captures: our END comes back in a UDTS (unqualified). It has no OTID and its dialog is gone: TC-NOTICE without a dialog. */
+    @Test
+    public void returnedEndIsReportedWithoutADialog() throws Exception {
+        sendRaw(hex("62104804000000336c08a10602010102012d"));
+        Dialog d = begun.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TC-BEGIN indication", d);
+        org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TCEndRequest er = stack.getProvider()
+                .getDialogPrimitiveFactory().createEnd(d);
+        er.setTermination(org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TerminationType.Basic);
+        d.send(er);
+        assertEquals(d, released.poll(5, TimeUnit.SECONDS));
+        returnFromNetwork("0a07", "03070b", pollPeer());
+
+        TCNoticeIndication notice = notices.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TC-NOTICE", notice);
+        assertNull(notice.getDialog());
+        assertEquals(ReturnCauseValue.UNQUALIFIED, notice.getReportCause());
+    }
+
+    /** Sends the TCAP message of ours back to stack2 from the network in a UDTS / XUDTS: header, pointers, SSN-routed addresses. */
+    private void returnFromNetwork(String header, String pointers, byte[] tcap) {
+        byte[] head = hex(header + pointers + "0443020008" + "0443010008" + String.format("%02x", tcap.length));
+        byte[] m = java.util.Arrays.copyOf(head, head.length + tcap.length);
+        System.arraycopy(tcap, 0, m, head.length, tcap.length);
+        mtp3UserPart2.sendTransferMessageToLocalUser(getStack1PC(), getStack2PC(), m);
+    }
+
+    private Dialog begin(long[] acn) throws Exception {
+        return begin(stack.getProvider().getNewDialog(localAddress, peerAddress), acn, null);
+    }
+
+    private Dialog begin(Dialog d, long[] acn, Invoke invoke) throws Exception {
+        if (invoke != null) {
+            d.sendComponent(invoke);
+        }
+        org.mobicents.protocols.ss7.tcap.api.tc.dialog.events.TCBeginRequest br = stack.getProvider()
+                .getDialogPrimitiveFactory().createBegin(d);
+        br.setApplicationContextName(stack.getProvider().getDialogPrimitiveFactory().createApplicationContextName(acn));
+        d.send(br);
+        return d;
+    }
+
+    private Invoke invoke(Dialog d) throws Exception {
+        Invoke inv = stack.getProvider().getComponentPrimitiveFactory().createTCInvokeRequest(InvokeClass.Class1);
+        inv.setInvokeId(d.getNewInvokeId());
+        OperationCode oc = stack.getProvider().getComponentPrimitiveFactory().createOperationCode();
+        oc.setLocalOperationCode(44L);
+        inv.setOperationCode(oc);
+        inv.setTimeout(30000);
+        return inv;
+    }
+
+    private byte[] pollPeer() throws InterruptedException {
+        SccpDataMessage m = peer.poll(5, TimeUnit.SECONDS);
+        assertNotNull("nothing sent to the peer", m);
+        return m.getData();
+    }
+
+    private TCEndIndication pollEnd() throws InterruptedException {
+        TCEndIndication ind = ends.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TC-END indication", ind);
+        return ind;
+    }
+
+    /** The message after its tag, as TcapFactory expects it. */
+    private static AsnInputStream body(byte[] m, int tag) throws Exception {
+        assertEquals(tag, m[0] & 0xFF);
+        AsnInputStream ais = new AsnInputStream(m);
+        ais.readTag();
+        return ais;
+    }
+
+    /** A peer message to our dialog: tag, OTID field (may be empty), DTID, the rest. */
+    private static byte[] message(int tag, String otid, Dialog d, String rest) {
+        String content = otid + String.format("4904%08x", d.getLocalDialogId()) + rest;
+        return hex(String.format("%02x%02x", tag, content.length() / 2) + content);
+    }
+
+    private static byte[] hex(String s) {
+        byte[] b = new byte[s.length() / 2];
+        for (int i = 0; i < b.length; i++) {
+            b[i] = (byte) Integer.parseInt(s.substring(2 * i, 2 * i + 2), 16);
+        }
+        return b;
+    }
+
     private void sendAbort(byte[] dtid, byte[] tail) throws Exception {
         byte[] m = new byte[4 + dtid.length + tail.length];
         m[0] = 0x67;
@@ -297,6 +585,7 @@ public class RemoteRejectTest extends SccpHarness {
     private class Recorder implements TCListener {
         @Override
         public void onTCContinue(TCContinueIndication ind) {
+            continues.add(ind);
             if (ind.getComponents() != null) {
                 received.addAll(ind.getComponents());
             }
@@ -308,11 +597,15 @@ public class RemoteRejectTest extends SccpHarness {
 
         @Override
         public void onTCBegin(TCBeginIndication ind) {
+            if (ind.getComponents() != null) {
+                received.addAll(ind.getComponents());
+            }
             begun.add(ind.getDialog());
         }
 
         @Override
         public void onTCEnd(TCEndIndication ind) {
+            ends.add(ind);
         }
 
         @Override
@@ -322,10 +615,12 @@ public class RemoteRejectTest extends SccpHarness {
 
         @Override
         public void onTCPAbort(TCPAbortIndication ind) {
+            providerAborts.add(ind);
         }
 
         @Override
         public void onTCNotice(TCNoticeIndication ind) {
+            notices.add(ind);
         }
 
         @Override

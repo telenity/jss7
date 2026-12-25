@@ -26,12 +26,19 @@ import static org.junit.Assert.*;
 
 import java.util.Arrays;
 
+import org.mobicents.protocols.ss7.indicator.NatureOfAddress;
+import org.mobicents.protocols.ss7.indicator.NumberingPlan;
 import org.mobicents.protocols.ss7.indicator.RoutingIndicator;
+import org.mobicents.protocols.ss7.sccp.LoadSharingAlgorithm;
+import org.mobicents.protocols.ss7.sccp.OriginationType;
+import org.mobicents.protocols.ss7.sccp.RuleType;
 import org.mobicents.protocols.ss7.sccp.impl.SccpHarness;
 import org.mobicents.protocols.ss7.sccp.impl.SccpStackImplProxy;
 import org.mobicents.protocols.ss7.sccp.impl.User;
 import org.mobicents.protocols.ss7.sccp.message.SccpDataMessage;
 import org.mobicents.protocols.ss7.sccp.message.SccpNoticeMessage;
+import org.mobicents.protocols.ss7.sccp.parameter.GT0100;
+import org.mobicents.protocols.ss7.sccp.parameter.GlobalTitle;
 import org.mobicents.protocols.ss7.sccp.parameter.ReturnCauseValue;
 import org.mobicents.protocols.ss7.sccp.parameter.SccpAddress;
 import org.junit.AfterClass;
@@ -203,5 +210,86 @@ public class MessageReassemblyTest extends SccpHarness {
         int i = 1;
         i++;
     }
-}
 
+    /** CdPA 111111111111 and CgPA 222222222222: route on GT, SSN 8, GTI 4, ISDN, international. */
+    private static final String GT_ADDRESSES = "0b12080012041111111111110b1208001204222222222222";
+
+    /**
+     * Field captures: STPs send XUDT also for data that fits a UDT, with a hop counter below 15 and either no optional part
+     * or only an importance. Both addresses are GT routed; ours is translated to the local SSN.
+     */
+    @Test
+    public void gtRoutedXudtFromAnStpReachesTheLocalUser() throws Exception {
+        User user = localUserBehindGt();
+
+        receive("11800c040f1a00" + GT_ADDRESSES + "03010203");
+        receive("11810e040f1a1d" + GT_ADDRESSES + "03040506" + "12010400");
+        waitForMessages(user, 2);
+
+        SccpDataMessage plain = (SccpDataMessage) user.getMessages().get(0);
+        assertArrayEquals(new byte[]{1, 2, 3}, plain.getData());
+        assertEquals(0, plain.getProtocolClass().getProtocolClass());
+        assertTrue(plain.getProtocolClass().getReturnMessageOnError());
+        assertNull(plain.getImportance());
+        assertEquals("222222222222", plain.getCallingPartyAddress().getGlobalTitle().getDigits());
+        assertEquals(8, plain.getCallingPartyAddress().getSubsystemNumber());
+
+        SccpDataMessage withImportance = (SccpDataMessage) user.getMessages().get(1);
+        assertArrayEquals(new byte[]{4, 5, 6}, withImportance.getData());
+        assertEquals(1, withImportance.getProtocolClass().getProtocolClass());
+        assertEquals(4, withImportance.getImportance().getValue());
+    }
+
+    /**
+     * Field captures: two XUDT segments with the in-sequence delivery option at class 0. Two messages of one originator are
+     * interleaved, told apart by the segmentation local reference only.
+     */
+    @Test
+    public void interleavedTwoSegmentMessagesOfClass0() throws Exception {
+        User user = localUserBehindGt();
+
+        receive("11800f040f1a1d" + GT_ADDRESSES + "03010203" + "10048100000a00");
+        receive("11800f040f1a1d" + GT_ADDRESSES + "03111213" + "10048100000b00");
+        receive("11800f040f1a1c" + GT_ADDRESSES + "020405" + "10040000000a00");
+        receive("11800f040f1a1c" + GT_ADDRESSES + "021415" + "10040000000b00");
+        waitForMessages(user, 2);
+
+        SccpDataMessage a = (SccpDataMessage) user.getMessages().get(0);
+        SccpDataMessage b = (SccpDataMessage) user.getMessages().get(1);
+        assertArrayEquals(new byte[]{1, 2, 3, 4, 5}, a.getData());
+        assertArrayEquals(new byte[]{0x11, 0x12, 0x13, 0x14, 0x15}, b.getData());
+        assertEquals(0, a.getProtocolClass().getProtocolClass());
+        assertEquals(0, ((SccpStackImplProxy) this.sccpStack1).getReassemblyCacheSize());
+    }
+
+    /** A user on stack 1 whose SSN is reached by translating any international ISDN GT. */
+    private User localUserBehindGt() throws Exception {
+        router1.addPrimaryAddress(1, new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack1PC(),
+                GlobalTitle.getInstance("-"), getSSN()));
+        SccpAddress pattern = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_GLOBAL_TITLE, 0,
+                new GT0100(0, NumberingPlan.ISDN_TELEPHONY, NatureOfAddress.INTERNATIONAL, "*"), getSSN());
+        router1.addRule(1, RuleType.Solitary, LoadSharingAlgorithm.Undefined, OriginationType.ALL, pattern, "K", 1, -1);
+
+        a1 = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack1PC(), null, getSSN());
+        a2 = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_DPC_AND_SSN, getStack2PC(), null, getSSN());
+        User user = new User(sccpStack1.getSccpProvider(), a1, a2, getSSN());
+        user.register();
+        return user;
+    }
+
+    private void receive(String hex) {
+        byte[] m = new byte[hex.length() / 2];
+        for (int i = 0; i < m.length; i++) {
+            m[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
+        }
+        mtp3UserPart1.sendTransferMessageToLocalUser(getStack2PC(), getStack1PC(), m);
+    }
+
+    private static void waitForMessages(User user, int count) throws InterruptedException {
+        long end = System.currentTimeMillis() + 5000;
+        while (user.getMessages().size() < count && System.currentTimeMillis() < end) {
+            Thread.sleep(10);
+        }
+        assertEquals(count, user.getMessages().size());
+    }
+}

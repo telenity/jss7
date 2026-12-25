@@ -250,6 +250,25 @@ public class AspFactoryImplTest {
         assertEquals(1, factory.getDataSent());
     }
 
+    /**
+     * Field captures: SGs send BEAT mostly without parameters, some with Heartbeat Data. RFC 4666 3.5.6: the BEAT ACK
+     * returns the data unchanged.
+     */
+    @Test
+    public void heartbeatIsAnsweredWithItsOwnData() {
+        assertBeatAck(new byte[] { 1, 0, 3, 6, 0, 0, 0, 8 }, new byte[] { 1, 0, 3, 3, 0, 0, 0, 8 });
+        assertBeatAck(new byte[] { 1, 0, 3, 6, 0, 0, 0, 16, 0, 9, 0, 8, 1, 2, 3, 4 },
+                new byte[] { 1, 0, 3, 3, 0, 0, 0, 16, 0, 9, 0, 8, 1, 2, 3, 4 });
+    }
+
+    private static void assertBeatAck(byte[] expected, byte[] beat) {
+        TestAssociation association = new TestAssociation(false);
+        newFactory(association).processPayload(IpChannelType.SCTP, Unpooled.wrappedBuffer(beat));
+        assertNotNull("no answer to the BEAT", association.byteBuf);
+        assertArrayEquals(expected, io.netty.buffer.ByteBufUtil.getBytes(association.byteBuf));
+        ReferenceCountUtil.release(association.byteBuf);
+    }
+
     private static AspFactoryImpl newFactory(TestAssociation association) {
         AspFactoryImpl factory = new AspFactoryImpl();
         factory.association = association;

@@ -153,6 +153,22 @@ public class RuleTest {
         assertEquals("7897897", translatedAddress.getGlobalTitle().getDigits());
     }
 
+    /** Field rule: GTs with the routing prefix d0 go to one destination, the prefix is kept. */
+    @Test
+    public void hexPrefixIsMatchedAndKept() throws Exception {
+        SccpAddress pattern = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_GLOBAL_TITLE, 0, GlobalTitle.getInstance(1, "d0/*"), 0);
+        SccpAddress primaryAddress = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_GLOBAL_TITLE, 123, GlobalTitle.getInstance("-/-"), 0);
+        RuleImpl rule = new RuleImpl(RuleType.Solitary, LoadSharingAlgorithm.Undefined, OriginationType.ALL, pattern, "K/K");
+        rule.setPrimaryAddressId(1);
+        SccpAddress address = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_GLOBAL_TITLE, 0, GlobalTitle.getInstance(1, "d0199900000123"), 6);
+
+        assertTrue(rule.matches(address, false));
+        assertEquals("d0199900000123", rule.translate(address, primaryAddress).getGlobalTitle().getDigits());
+
+        SccpAddress withoutPrefix = new SccpAddress(RoutingIndicator.ROUTING_BASED_ON_GLOBAL_TITLE, 0, GlobalTitle.getInstance(1, "199900000123"), 6);
+        assertFalse(rule.matches(withoutPrefix, false));
+    }
+
     @Test
     public void testTranslate4() throws Exception {
         // Match any digits keep the digits in the and add a PC(123) & SSN (8).
