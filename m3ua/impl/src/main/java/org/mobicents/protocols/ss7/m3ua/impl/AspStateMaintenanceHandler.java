@@ -38,7 +38,6 @@ import org.mobicents.protocols.ss7.m3ua.message.aspsm.Heartbeat;
 import org.mobicents.protocols.ss7.m3ua.message.aspsm.HeartbeatAck;
 import org.mobicents.protocols.ss7.m3ua.parameter.ASPIdentifier;
 import org.mobicents.protocols.ss7.m3ua.parameter.ErrorCode;
-import org.mobicents.protocols.ss7.m3ua.parameter.TrafficModeType;
 
 /**
  *
@@ -183,6 +182,11 @@ public class AspStateMaintenanceHandler extends MessageHandler {
                         logger.error("ASP_ACTIVE_SENT failed", e);
                     }
                 }// if..else
+
+                // an ASP Up Ack while ACTIVE (RFC 4666 4.3.4.1): no message goes to this ASP until its next ASP Active Ack
+                if (aspImpl.getAs() != null) {
+                    this.aspFactoryImpl.m3UAManagementImpl.getRouteManagement().pauseUnreachableDpcs((AsImpl) aspImpl.getAs());
+                }
             }// for
 
         } else {
@@ -310,38 +314,6 @@ public class AspStateMaintenanceHandler extends MessageHandler {
         hrtBeatAck.setHeartbeatData(hrtBeat.getHeartbeatData());
         this.aspFactoryImpl.write(hrtBeatAck);
 
-    }
-
-    private boolean activate(AspImpl aspImpl) {
-        // If its loadshare, we want to send ASP_ACTIVE else if its
-        // Override and there is already one ACTIVE, we leave this one
-        // as INACTIVE
-
-        AsImpl asImpl = (AsImpl) aspImpl.getAs();
-
-        // By default we assume Traffic Mode is Loadshare
-        if (asImpl.getTrafficModeType() == null || asImpl.getTrafficModeType().getMode() == TrafficModeType.Loadshare) {
-            // Activate this ASP
-            this.aspFactoryImpl.sendAspActive(asImpl);
-            return true;
-        } else if (asImpl.getTrafficModeType().getMode() == TrafficModeType.Override) {
-
-            for (Asp asp : asImpl.appServerProcs) {
-                AspImpl asptemp = (AspImpl) asp;
-                FSM fsm = asptemp.getLocalFSM();
-                AspState aspState = AspState.getState(fsm.getState().getName());
-
-                if (!asptemp.getName().equals(aspImpl.getName())
-                        && (aspState == AspState.ACTIVE_SENT || aspState == AspState.ACTIVE)) {
-                    return false;
-                }
-            }// for
-
-            this.aspFactoryImpl.sendAspActive(asImpl);
-            return true;
-
-        }
-        return false;
     }
 
 }

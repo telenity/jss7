@@ -396,7 +396,14 @@ public class AspTrafficMaintenanceHandler extends MessageHandler {
         AsImpl asImpl = (AsImpl) aspImpl.getAs();
 
         try {
+            boolean wasActive = AspState.getState(aspLocalFSM.getState().getName()) == AspState.ACTIVE;
             aspLocalFSM.signal(TransitionState.ASP_INACTIVE_ACK);
+            // no message goes to this ASP from here on; NTFY(AS-PENDING) comes later, or not at all
+            asImpl.getM3UAManagement().getRouteManagement().pauseUnreachableDpcs(asImpl);
+            // RFC 4666 4.3.4.4: unsolicited, so return to ACTIVE. Repeated every 2 s while the peer refuses it
+            if (wasActive && this.activate(aspImpl)) {
+                aspLocalFSM.signal(TransitionState.ASP_ACTIVE_SENT);
+            }
 
             if (this.aspFactoryImpl.getFunctionality() == Functionality.IPSP) {
                 // If its IPSP, we know NTFY will not be received,
@@ -415,8 +422,9 @@ public class AspTrafficMaintenanceHandler extends MessageHandler {
                     // who ACTIVE, dont transition AS to INACTIVE
                     for (Asp asp : asImpl.appServerProcs) {
                         AspImpl remAspImpl = (AspImpl) asp;
-                        FSM aspPeerFSM = remAspImpl.getPeerFSM();
-                        AspState aspState = AspState.getState(aspPeerFSM.getState().getName());
+                        // the Ack is about our sending side; an IPSP client (SE) has no peer FSM
+                        FSM remAspLocalFSM = remAspImpl.getLocalFSM();
+                        AspState aspState = AspState.getState(remAspLocalFSM.getState().getName());
 
                         if (aspState == AspState.ACTIVE) {
                             return;

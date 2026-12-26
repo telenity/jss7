@@ -390,11 +390,12 @@ public class M3UARouteManagement {
     }
 
     /**
-     * RFC 4666 4.3.3: an association of asImpl is gone, so the ASP pauses the DPCs no active AS reaches any more. It
-     * does not wait for T(r), so that SCCP can switch to its backup. With single exchange an SGP or IPSP server still
-     * waits: T(r) is its timer. DUNA marks stay until T(r) expires (RouteRow.onAsInActive).
+     * An association of asImpl is gone (RFC 4666 4.3.3), its ASP was made inactive by the peer, or the AS left ACTIVE:
+     * the ASP pauses the DPCs no active AS reaches any more. It does not wait for T(r), so that SCCP can switch to its
+     * backup. With single exchange an SGP or IPSP server still waits: T(r) is its timer. DUNA marks stay until T(r)
+     * expires (RouteRow.onAsInActive).
      */
-    void onAssociationLost(AsImpl asImpl) {
+    void pauseUnreachableDpcs(AsImpl asImpl) {
         if (!usesPeerFsm(asImpl)) {
             return;
         }

@@ -21,6 +21,7 @@
  */
 package org.mobicents.protocols.ss7.m3ua.impl;
 
+import org.mobicents.protocols.ss7.m3ua.Asp;
 import org.mobicents.protocols.ss7.m3ua.ExchangeType;
 import org.mobicents.protocols.ss7.m3ua.Functionality;
 import org.mobicents.protocols.ss7.m3ua.IPSPType;
@@ -30,6 +31,7 @@ import org.mobicents.protocols.ss7.m3ua.message.MessageType;
 import org.mobicents.protocols.ss7.m3ua.message.mgmt.Error;
 import org.mobicents.protocols.ss7.m3ua.parameter.ErrorCode;
 import org.mobicents.protocols.ss7.m3ua.parameter.RoutingContext;
+import org.mobicents.protocols.ss7.m3ua.parameter.TrafficModeType;
 
 /**
  *
@@ -96,6 +98,42 @@ public abstract class MessageHandler {
         }
 
         return fsm;
+    }
+
+    /**
+     * Sends ASP Active, unless the AS is in Override mode and another ASP is active. True if this ASP is to go to
+     * ACTIVE_SENT: if the last ASP Active is less than 2 s old, it is sent on the ACTIVE_SENT timeout instead.
+     */
+    protected boolean activate(AspImpl aspImpl) {
+        // If its loadshare, we want to send ASP_ACTIVE else if its
+        // Override and there is already one ACTIVE, we leave this one
+        // as INACTIVE
+
+        AsImpl asImpl = (AsImpl) aspImpl.getAs();
+
+        // By default we assume Traffic Mode is Loadshare
+        if (asImpl.getTrafficModeType() == null || asImpl.getTrafficModeType().getMode() == TrafficModeType.Loadshare) {
+            // Activate this ASP
+            this.aspFactoryImpl.sendAspActive(asImpl);
+            return true;
+        } else if (asImpl.getTrafficModeType().getMode() == TrafficModeType.Override) {
+
+            for (Asp asp : asImpl.appServerProcs) {
+                AspImpl asptemp = (AspImpl) asp;
+                FSM fsm = asptemp.getLocalFSM();
+                AspState aspState = AspState.getState(fsm.getState().getName());
+
+                if (!asptemp.getName().equals(aspImpl.getName())
+                        && (aspState == AspState.ACTIVE_SENT || aspState == AspState.ACTIVE)) {
+                    return false;
+                }
+            }// for
+
+            this.aspFactoryImpl.sendAspActive(asImpl);
+            return true;
+
+        }
+        return false;
     }
 
 }

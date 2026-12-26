@@ -200,10 +200,24 @@ public class IPSPClientFSMTest {
         ASPInactiveAck aspInactiveAck = (ASPInactiveAck) messageFactory.createMessage(MessageClass.ASP_TRAFFIC_MAINTENANCE,
                 MessageType.ASP_INACTIVE_ACK);
 
-//        localAspFactory.read(aspInactiveAck);
-//
-//        Thread.sleep(4000);
+        // unsolicited: the DPC is paused, the AS goes PENDING and the ASP returns to ACTIVE_SENT (ASP Active itself at most every 2 s)
+        localAspFactory.read(aspInactiveAck);
 
+        assertEquals(AsState.PENDING, this.getAsState(asPeerFSM));
+        assertEquals(AspState.ACTIVE_SENT, this.getAspState(aspLocalFSM));
+        semaphore.tryAcquire(2000, TimeUnit.MILLISECONDS);
+        mtp3Primitive = this.mtp3UserPartListener.rxMtp3PrimitivePoll();
+        assertNotNull(mtp3Primitive);
+        assertEquals(Mtp3Primitive.PAUSE, mtp3Primitive.getType());
+
+        localAspFactory.read(aspActiveAck);
+
+        assertEquals(AsState.ACTIVE, this.getAsState(asPeerFSM));
+        assertEquals(AspState.ACTIVE, this.getAspState(aspLocalFSM));
+        semaphore.tryAcquire(2000, TimeUnit.MILLISECONDS);
+        mtp3Primitive = this.mtp3UserPartListener.rxMtp3PrimitivePoll();
+        assertNotNull(mtp3Primitive);
+        assertEquals(Mtp3Primitive.RESUME, mtp3Primitive.getType());
     }
 
     /**

@@ -76,7 +76,7 @@ public class ManagementMessageHandler extends MessageHandler {
                     }
                     fsm.setAttribute(AsImpl.ATTRIBUTE_ASP, aspImpl);
                     fsm.signal(TransitionState.getTransition(notify));
-                    notifyRoutesIfActive((AsImpl) aspImpl.getAs());
+                    notifyRoutes((AsImpl) aspImpl.getAs());
                 } catch (UnknownTransitionException e) {
                     logger.error("NTFY transition failed: " + e.getMessage());
                 }
@@ -109,7 +109,7 @@ public class ManagementMessageHandler extends MessageHandler {
                         }
                         fsm.setAttribute(AsImpl.ATTRIBUTE_ASP, aspImpl);
                         fsm.signal(TransitionState.getTransition(notify));
-                        notifyRoutesIfActive((AsImpl) aspImpl.getAs());
+                        notifyRoutes((AsImpl) aspImpl.getAs());
                     } catch (UnknownTransitionException e) {
                         logger.error("NTFY transition failed: " + e.getMessage());
                     }
@@ -125,11 +125,15 @@ public class ManagementMessageHandler extends MessageHandler {
 
     /**
      * After the FSM signal returns the AS state is visible to other threads: a DUNA handled meanwhile may have paused a
-     * DPC this AS reaches, RouteRow resumes it (and skips DPCs already resumed).
+     * DPC this AS reaches, RouteRow resumes it (and skips DPCs already resumed). If the AS is not active, e.g. PENDING,
+     * the DPCs no other AS reaches are paused.
      */
-    private static void notifyRoutesIfActive(AsImpl asImpl) {
-        if (asImpl.getM3UAManagement().getRouteManagement().isAsActive(asImpl)) {
+    private static void notifyRoutes(AsImpl asImpl) {
+        M3UARouteManagement routes = asImpl.getM3UAManagement().getRouteManagement();
+        if (routes.isAsActive(asImpl)) {
             asImpl.notifyAsActive();
+        } else {
+            routes.pauseUnreachableDpcs(asImpl);
         }
     }
 

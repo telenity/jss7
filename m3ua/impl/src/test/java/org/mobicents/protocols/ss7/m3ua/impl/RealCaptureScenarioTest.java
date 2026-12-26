@@ -148,7 +148,7 @@ public class RealCaptureScenarioTest {
     /**
      * Capture taken 19-12-2024: our ASP goes inactive (here via an unsolicited ASPIA_ACK; jSS7 never sends
      * ASPIA), NTFY(AS-PENDING), NTFY(AS-INACTIVE) 2 s later; T(r) takes the AS out; ASPAC_ACK + NTFY(AS-ACTIVE)
-     * bring it back.
+     * bring it back. PAUSE comes with the ASPIA_ACK, once.
      */
     @Test
     public void pendingThenInactiveThenReactivation() throws Exception {
@@ -157,14 +157,13 @@ public class RealCaptureScenarioTest {
         mgmt.clear();
 
         sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_INACTIVE_ACK));
-        assertEquals(AspState.INACTIVE, localState(asp));
+        assertEquals("jSS7 returns to ACTIVE without waiting for the NTFY", AspState.ACTIVE_SENT, localState(asp));
+        assertEquals(Collections.singletonList(1010), mgmt.paused);
         sg(asp, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_PENDING));
         assertEquals(AsState.PENDING, peerState(as));
-        assertEquals("entering PENDING, jSS7 re-sends ASP Active for its INACTIVE ASP",
-                AspState.ACTIVE_SENT, localState(asp));
+        assertEquals(AspState.ACTIVE_SENT, localState(asp));
         sg(asp, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_INACTIVE));
         assertEquals("NTFY(AS-INACTIVE) does not cut T(r) short", AsState.PENDING, peerState(as));
-        assertTrue(mgmt.paused.isEmpty());
 
         as.getPeerFSM().tick(System.currentTimeMillis() + 3000);
         assertEquals(Collections.singletonList(1010), mgmt.paused);
@@ -279,13 +278,13 @@ public class RealCaptureScenarioTest {
 
         sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_INACTIVE_ACK));
         assertNull("blocked ASP is not selected", routes.getAsForRoute(1007, -1, -1, 0));
+        assertEquals("PAUSE without waiting for the NTFY", Collections.singletonList(1007), mgmt.paused);
         sg(asp, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_PENDING));
         sg(asp, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_INACTIVE));
-        assertEquals("jSS7 re-sends ASP Active", AspState.ACTIVE_SENT, localState(asp));
+        assertEquals("jSS7 returns to ACTIVE", AspState.ACTIVE_SENT, localState(asp));
         sg(asp, err(ErrorCode.Refused_Management_Blocking));
         assertEquals(AspState.ACTIVE_SENT, localState(asp));
         assertNull(routes.getAsForRoute(1007, -1, -1, 0));
-        assertTrue(mgmt.paused.isEmpty());
 
         as.getPeerFSM().tick(System.currentTimeMillis() + 3000);   // T(r)
         assertEquals(Collections.singletonList(1007), mgmt.paused);
@@ -322,22 +321,64 @@ public class RealCaptureScenarioTest {
 
     /**
      * The SG forces our ASP inactive (unsolicited ASPIA_ACK, RFC 4666 4.3.4.4) while the AS stays active via
-     * another node's ASP, so no NTFY follows. Our AS must no longer be selected.
+     * another ASP, so no NTFY follows (this much seen in a capture taken 30-09-2020). Our AS must no longer be selected,
+     * its DPC is paused, and jSS7 sends ASP Active again.
      */
     @Test
     public void sgForcesAspInactiveWhileAsActiveElsewhere() throws Exception {
         AsImpl as = newAs("AS_SHARED", 1001);
         AspImpl asp = activate(as);
+        mgmt.clear();
 
         sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_INACTIVE_ACK));
 
-        assertEquals(AspState.INACTIVE, localState(asp));
+        assertEquals(AspState.ACTIVE_SENT, localState(asp));
         assertNull(routes.getAsForRoute(1001, -1, -1, 0));
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
 
-        // our ASP Active again (AspFactoryImpl.sendAspActive), the SG acks it
-        asp.getLocalFSM().signal(TransitionState.ASP_ACTIVE_SENT);
+        // refused while blocked, acked once the block is lifted
+        sg(asp, err(ErrorCode.Refused_Management_Blocking));
+        assertEquals(AspState.ACTIVE_SENT, localState(asp));
         sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE_ACK));
         assertSame(as, routes.getAsForRoute(1001, -1, -1, 0));
+        assertEquals(Collections.singletonList(1001), mgmt.resumed);
+    }
+
+    /** A late ASPUP_ACK makes our ASP inactive (RFC 4666 4.3.4.1); the AS is active elsewhere, so no NTFY follows. */
+    @Test
+    public void lateAspUpAckPausesWithoutNtfy() throws Exception {
+        AsImpl as = newAs("AS_SHARED", 1001);
+        AspImpl asp = activate(as);
+        mgmt.clear();
+
+        sg(asp, msg(MessageClass.ASP_STATE_MAINTENANCE, MessageType.ASP_UP_ACK));
+        assertEquals(AspState.ACTIVE_SENT, localState(asp));
+        assertNull(routes.getAsForRoute(1001, -1, -1, 0));
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+
+        sg(asp, msg(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE_ACK));
+        assertSame(as, routes.getAsForRoute(1001, -1, -1, 0));
+        assertEquals(Collections.singletonList(1001), mgmt.resumed);
+    }
+
+    /** NTFY(AS-PENDING) with our ASP still ACTIVE here: one DPC over two ASs, PAUSE only when neither is active. */
+    @Test
+    public void asPendingPausesOnlyWhenNoOtherAsReachesTheDpc() throws Exception {
+        AsImpl as1 = newAs("AS_1", 1001);
+        AsImpl as2 = newAs("AS_2", 1001);
+        AspImpl asp1 = activate(as1);
+        AspImpl asp2 = activate(as2);
+        mgmt.clear();
+
+        sg(asp1, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_PENDING));
+        assertEquals(AspState.ACTIVE, localState(asp1));
+        assertTrue(mgmt.paused.isEmpty());
+        sg(asp2, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_PENDING));
+        assertEquals(Collections.singletonList(1001), mgmt.paused);
+
+        sg(asp1, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_ACTIVE));
+        assertEquals(Collections.singletonList(1001), mgmt.resumed);
+        assertSame(as1, routes.getAsForRoute(1001, -1, -1, 0));
     }
 
     /**
@@ -620,7 +661,8 @@ public class RealCaptureScenarioTest {
         sg(asp, ntfy(Status.STATUS_AS_State_Change, Status.INFO_AS_ACTIVE));
         assertEquals(AspState.ACTIVE, localState(asp));
         assertEquals(AsState.ACTIVE, peerState(as));
-        assertTrue("PENDING holds the route: no PAUSE", mgmt.paused.isEmpty());
+        assertEquals("paused while no message could be sent", Collections.singletonList(1001), mgmt.paused);
+        assertEquals(Collections.singletonList(1001), mgmt.resumed);
     }
 
     private AsImpl newAs(String name, int dpc) throws Exception {
