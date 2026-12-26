@@ -100,7 +100,7 @@ The diagrams show the single-exchange happy path and match the transitions defin
 | ASP local | `UP_SENT`, `ACTIVE_SENT`, `INACTIVE_SENT`, `DOWN_SENT` | A request was sent and its ACK is awaited. `UP_SENT` and `ACTIVE_SENT` retransmit the request every 2 seconds until the ACK arrives or the association drops. |
 | ASP local | `INACTIVE` | Reached from `UP_SENT` when the ASP UP ACK arrives but the ASP cannot be activated, typically because it is not assigned to any AS. With an AS assigned the ASP goes straight from `UP_SENT` to `ACTIVE_SENT`, as drawn. |
 | ASP peer | `INACTIVE` | The remote ASP sent ASP UP but not yet ASP ACTIVE, or sent ASP INACTIVE. |
-| AS local and peer | `PENDING` | The AS was `ACTIVE` and its last active ASP went inactive or down. Outgoing payload is queued for 2 seconds; if another ASP becomes active in that time the AS returns to `ACTIVE` and the queue is flushed, otherwise the queue is cleared and the AS becomes `INACTIVE` (some ASP still up) or `DOWN` (none). |
+| AS local and peer | `PENDING` | The AS was `ACTIVE` and its last active ASP went inactive or down. Outgoing payload is not queued: the AS is not selected for routing, and a message no other active AS can carry is refused. If an ASP becomes active within 2 seconds the AS returns to `ACTIVE`, otherwise it becomes `INACTIVE` (some ASP still up) or `DOWN` (none). |
 
 Any drop of the SCTP association takes both ASP machines to `DOWN` immediately.
 

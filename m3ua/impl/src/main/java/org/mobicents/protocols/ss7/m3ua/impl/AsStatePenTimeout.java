@@ -73,9 +73,6 @@ public class AsStatePenTimeout implements FSMStateEventHandler {
             logger.warn(String.format("PENDING timedout for As=%s", this.asImpl.getName()));
         }
 
-        // Clear the Pending Queue for this As
-        this.asImpl.clearPendingQueue();
-
         this.inactive = false;
 
         // check if there are any ASP's who are INACTIVE, transition to

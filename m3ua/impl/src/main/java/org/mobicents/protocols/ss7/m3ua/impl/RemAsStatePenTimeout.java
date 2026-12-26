@@ -74,9 +74,6 @@ public class RemAsStatePenTimeout implements FSMStateEventHandler {
     public void onEvent(FSMState state) {
         this.inactive = false;
 
-        // Clear the Pending Queue for this As
-        this.asImpl.clearPendingQueue();
-
         // check if there are any ASP's who are INACTIVE, transition to
         // INACTIVE else DOWN
         for (Asp asp : this.asImpl.appServerProcs) {

@@ -26,7 +26,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
+import java.io.IOException;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -1306,7 +1308,7 @@ public class SgFSMTest {
     }
 
     @Test
-    public void testPendingQueue() throws Exception {
+    public void testPayloadRefusedWhilePending() throws Exception {
         int m3uaManagementEventsSeq = 0;
         TestAssociation testAssociation1 = (TestAssociation) this.transportManagement.addAssociation(null, 0, null, 0,
                 "testAssoc1");
@@ -1409,7 +1411,12 @@ public class SgFSMTest {
         payload.setRoutingContext(rc);
         payload.setData(p1);
 
-        remAs.write(payload);
+        try {
+            remAs.write(payload);
+            fail("AS is PENDING");
+        } catch (IOException e) {
+            // expected
+        }
 
         // Now bring UP the ASP
         message = messageFactory.createMessage(MessageClass.ASP_TRAFFIC_MAINTENANCE, MessageType.ASP_ACTIVE);
@@ -1430,13 +1437,7 @@ public class SgFSMTest {
         assertTrue(validateMessage(testAssociation1, MessageClass.MANAGEMENT, MessageType.NOTIFY,
                 Status.STATUS_AS_State_Change, Status.INFO_AS_ACTIVE));
 
-        // Also we should have PayloadData
-        M3UAMessage payLoadTemp = testAssociation1.txPoll();
-        assertNotNull(payLoadTemp);
-        assertEquals(MessageClass.TRANSFER_MESSAGES, payLoadTemp.getMessageClass());
-        assertEquals(MessageType.PAYLOAD, payLoadTemp.getMessageType());
-
-        // Make sure we don't have any more
+        // the refused PayloadData is not sent later
         assertNull(testAssociation1.txPoll());
 
         // Bring down ASP

@@ -42,10 +42,6 @@ import org.mobicents.protocols.ss7.m3ua.parameter.TrafficModeType;
  * {@link AspState#ACTIVE}
  * </p>
  *
- * <p>
- * Also initiates sending of PayloadData from the pending queue of this As.
- * </p>
- *
  * @author amit bhayani
  *
  */
@@ -87,10 +83,6 @@ public class THLocalAsPendToAct implements TransitionHandler {
                     }
                 }// end of for
             }
-
-            // Send the PayloadData (if any) from pending queue to other side
-            AspImpl causeAsp = (AspImpl) this.fsm.getAttribute(AsImpl.ATTRIBUTE_ASP);
-            this.asImpl.sendPendingPayloadData(causeAsp);
 
             return true;
         } catch (Exception e) {

@@ -29,7 +29,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import javolution.xml.XMLFormat;
@@ -89,8 +88,6 @@ public class AsImpl implements XMLSerializable, As {
     protected TrafficModeType trMode;
 
     protected TrafficModeType defaultTrafModType;
-
-    protected ConcurrentLinkedQueue<PayloadData> penQueue = new ConcurrentLinkedQueue<>();
 
     /**
      * Peer FSM maintains state such that it receives the NTFY from other side
@@ -265,13 +262,13 @@ public class AsImpl implements XMLSerializable, As {
         this.peerFSM.createTransition(TransitionState.AS_INACTIVE, AsState.PENDING.toString(),
                 AsState.INACTIVE.toString());
 
-        // If in PENDING and one of the ASP is ACTIVE again
+        // If in PENDING and one of the ASP is ACTIVE again. Routes are told after the transition, once the AS is
+        // visibly ACTIVE (see ManagementMessageHandler)
         this.peerFSM.createTransition(TransitionState.AS_STATE_CHANGE_ACTIVE, AsState.PENDING.toString(),
-                AsState.ACTIVE.toString()).setHandler(new THPeerAsPendToAct(this, this.peerFSM));
+                AsState.ACTIVE.toString());
 
         // If As is PENDING and far end sends INACTIVE we still remain
-        // PENDING as that message from pending queue can be sent once As
-        // becomes ACTIVE before T(r) expires
+        // PENDING until T(r) expires or the As becomes ACTIVE
         this.peerFSM.createTransition(TransitionState.AS_STATE_CHANGE_INACTIVE, AsState.PENDING.toString(),
                 AsState.INACTIVE.toString()).setHandler(new THNoTrans());
 
@@ -617,8 +614,8 @@ public class AsImpl implements XMLSerializable, As {
     }
 
     /**
-     * write the {@link PayloadData} to underlying {@link AspImpl}. If the state
-     * of As is PENDING, the PayloadData is stored in pending queue.
+     * write the {@link PayloadData} to underlying {@link AspImpl}. Refused with
+     * an IOException if the As is not ACTIVE.
      *
      * @param message
      * @throws IOException
@@ -676,32 +673,8 @@ public class AsImpl implements XMLSerializable, As {
                 }
 
                 break;
-            case PENDING:
-                if (logger.isInfoEnabled()) {
-                    logger.info(String.format("Adding the PayloadData=%s to PendingQueue for AS=%s", message,
-                            this.name));
-                }
-                this.penQueue.add(message);
-                break;
             default:
                 throw new IOException(String.format("As name=%s is not ACTIVE", this.name));
-        }
-    }
-
-    protected void clearPendingQueue() {
-        if (logger.isDebugEnabled()) {
-            if (this.penQueue.size() > 0) {
-                logger.debug(String.format("Cleaning %d PayloadData message from pending queue of As name=%s",
-                        this.penQueue.size(), this.name));
-            }
-        }
-        this.penQueue.clear();
-    }
-
-    protected void sendPendingPayloadData(AspImpl aspImpl) {
-        PayloadData payload = null;
-        while ((payload = this.penQueue.poll()) != null) {
-            aspImpl.getAspFactory().write(payload);
         }
     }
 
