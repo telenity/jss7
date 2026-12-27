@@ -111,6 +111,11 @@ public class NettyAssociationImpl implements Association {
     /**
      * If association can't start it tries to send INIT to the secondary peer address.
      * It alternates between the two peer addresses until the connection is established.
+     * <p>
+     * A client association supports two addresses per side: it binds hostAddress and the first extraHostAddress, and
+     * connects to peerAddress or secondaryPeerAddress. If the peer reports more, one of them is learned as the secondary
+     * unless it is configured; the kernel still uses them all while the association is up, but none of the others is
+     * tried when reconnecting.
      */
     protected SocketAddress primaryPeerSocketAddress;
     protected SocketAddress secondaryPeerSocketAddress;

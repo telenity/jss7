@@ -126,7 +126,7 @@ public class NettySctpChannelInboundHandlerAdapter extends ChannelInboundHandler
         if (evt instanceof PeerAddressChangeNotification) {
             PeerAddressChangeNotification notification = (PeerAddressChangeNotification) evt;
 
-            logger.warn(String.format("Peer Address changed to=%s for Association=%s", notification.address(),
+            logger.warn(String.format("Peer Address changed to=%s event=%s for Association=%s", notification.address(), notification.event(),
                     association.getName()));
 
         } else if (evt instanceof SendFailedNotification) {

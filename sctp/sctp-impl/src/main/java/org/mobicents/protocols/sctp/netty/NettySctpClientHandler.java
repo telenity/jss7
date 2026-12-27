@@ -90,13 +90,16 @@ public class NettySctpClientHandler extends NettySctpChannelInboundHandlerAdapte
             port = sockAdd.getPort();
         }
 
-        // detect and save secondary peer address for SCTP associations
+        // detect and save secondary peer address for SCTP associations; one equal to the primary was learned wrongly by
+        // an earlier version and is replaced
         if (this.association.getIpChannelType() == IpChannelType.SCTP &&
-                this.association.getSecondaryPeerAddress() == null) {
+                (this.association.getSecondaryPeerAddress() == null
+                        || this.association.primaryPeerSocketAddress.equals(this.association.secondaryPeerSocketAddress))) {
             SctpChannel sctpChannel = (SctpChannel) ctx.channel();
             Set<InetSocketAddress> inetSocketAddresses = sctpChannel.allRemoteAddresses();
             for (InetSocketAddress inetSocketAddress : inetSocketAddresses) {
-                if (!inetSocketAddress.equals(channel.remoteAddress())) {
+                // not compared with remoteAddress(): for a multi-homed peer that is any one of its addresses
+                if (!inetSocketAddress.equals(this.association.primaryPeerSocketAddress)) {
                     this.association.setSecondaryPeerAddress(inetSocketAddress.getAddress().getHostAddress());
                     break;
                 }

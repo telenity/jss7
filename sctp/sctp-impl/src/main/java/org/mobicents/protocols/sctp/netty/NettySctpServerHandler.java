@@ -24,9 +24,12 @@ package org.mobicents.protocols.sctp.netty;
 
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.sctp.SctpChannel;
 
 import java.net.InetSocketAddress;
-import java.util.Map;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.apache.log4j.Logger;
 import org.mobicents.protocols.api.Association;
@@ -80,52 +83,52 @@ public class NettySctpServerHandler extends NettySctpChannelInboundHandlerAdapte
         String host = sockAdd.getAddress().getHostAddress();
         int port = sockAdd.getPort();
 
+        // a multi-homed SCTP peer has several addresses and remoteAddress() is any one of them
+        Set<String> peerHosts = new HashSet<>();
+        peerHosts.add(host);
+        if (channel instanceof SctpChannel) {
+            for (InetSocketAddress address : ((SctpChannel) channel).allRemoteAddresses()) {
+                peerHosts.add(address.getAddress().getHostAddress());
+            }
+        }
+
         boolean provisioned = false;
 
         if (logger.isDebugEnabled()) {
             logger.debug(String.format("Received connect request from peer host=%s port=%d", host, port));
         }
 
-        // Iterate through all corresponding associate to
-        // check if incoming connection request matches with any provisioned
-        // ip:port
-        Map<String, Association> associations = this.managementImpl.associations;
-        for (Map.Entry<String, Association> entry : associations.entrySet()) {
-            NettyAssociationImpl association = (NettyAssociationImpl) entry.getValue();
-            String secondaryHostAddress = association.secondaryHostAddress;
-            // check if an association binds to the found server
-            if (serverImpl.getName().equals(association.getServerName())
-                    && association.getAssociationType() == AssociationType.SERVER) {
-                // compare port and ip of remote with provisioned
-                if ((port == association.getPeerPort()) && (host.equals(association.getPeerAddress())
-                        || host.equals(secondaryHostAddress))) {
-                    provisioned = true;
+        // the address reported first is looked up alone first: with one association per address of the same peer, the
+        // others must not take its connection
+        NettyAssociationImpl provisionedAssociation = findAssociation(Collections.singleton(host), port);
+        if (provisionedAssociation == null) {
+            provisionedAssociation = findAssociation(peerHosts, port);
+        }
 
-                    if (!association.isStarted()) {
-                        logger.error(String.format(
-                                "Received connect request for Association=%s but not started yet. Dropping the connection!",
-                                association.getName()));
-                        channel.close();
-                        return;
-                    }
+        if (provisionedAssociation != null) {
+            provisioned = true;
 
-                    this.association = association;
-                    this.channel = channel;
-                    this.ctx = ctx;
-                    this.association.setChannelHandler(this);
-
-                    if (logger.isInfoEnabled()) {
-                        logger.info(String.format("Connected %s", association));
-                    }
-
-                    if (association.getIpChannelType() == IpChannelType.TCP) {
-                        this.association.markAssociationUp(1, 1);
-                    }
-
-                    break;
-                }
+            if (!provisionedAssociation.isStarted()) {
+                logger.error(String.format(
+                        "Received connect request for Association=%s but not started yet. Dropping the connection!",
+                        provisionedAssociation.getName()));
+                channel.close();
+                return;
             }
-        }// for loop
+
+            this.association = provisionedAssociation;
+            this.channel = channel;
+            this.ctx = ctx;
+            this.association.setChannelHandler(this);
+
+            if (logger.isInfoEnabled()) {
+                logger.info(String.format("Connected %s", association));
+            }
+
+            if (association.getIpChannelType() == IpChannelType.TCP) {
+                this.association.markAssociationUp(1, 1);
+            }
+        }
 
         if (!provisioned && serverImpl.isAcceptAnonymousConnections() && this.managementImpl.getServerListener() != null) {
             // the server accepts anonymous connections
@@ -179,10 +182,25 @@ public class NettySctpServerHandler extends NettySctpChannelInboundHandlerAdapte
         if (!provisioned) {
             // There is no corresponding Associate provisioned. Lets close the
             // channel here
-            logger.warn(String.format("Received connect request from non provisioned %s:%d address. Closing Channel", host,
+            logger.warn(String.format("Received connect request from non provisioned %s:%d address. Closing Channel", peerHosts,
                     port));
             ctx.close();
         }
+    }
+
+    // the association of this server provisioned with the peer port and one of the peer addresses, null if none
+    private NettyAssociationImpl findAssociation(Set<String> peerHosts, int peerPort) {
+        for (Association entry : this.managementImpl.associations.values()) {
+            NettyAssociationImpl association = (NettyAssociationImpl) entry;
+            if (serverImpl.getName().equals(association.getServerName())
+                    && association.getAssociationType() == AssociationType.SERVER
+                    && peerPort == association.getPeerPort()
+                    && (peerHosts.contains(association.getPeerAddress())
+                    || (association.secondaryHostAddress != null && peerHosts.contains(association.secondaryHostAddress)))) {
+                return association;
+            }
+        }
+        return null;
     }
 
     @Override
