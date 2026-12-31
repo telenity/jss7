@@ -49,7 +49,7 @@ public class NtfyInsufficientAspTest {
         for (ExchangeType exchangeType : new ExchangeType[]{ExchangeType.SE, ExchangeType.DE}) {
             setUp(exchangeType);
 
-            // capture taken 09-10-2026: ASPUP_ACK, NTFY(Insufficient ASP), ASPAC, ASPAC_ACK, no NTFY(AS-ACTIVE)
+            // field capture: ASPUP_ACK, NTFY(Insufficient ASP), ASPAC, ASPAC_ACK, no NTFY(AS-ACTIVE)
             read(ntfy(Status.STATUS_Other, Status.INFO_Insufficient_ASP_Resources_Active));
             assertEquals(exchangeType + ": no AS state change on the NTFY", AsState.DOWN, peerState());
             assertEquals(0, management.resumeCount);

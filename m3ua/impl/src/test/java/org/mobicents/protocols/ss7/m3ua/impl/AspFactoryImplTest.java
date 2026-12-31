@@ -77,7 +77,7 @@ public class AspFactoryImplTest {
         ReferenceCountUtil.release(association.byteBuf);
     }
 
-    /** Capture taken 23-07-2024: DATA went out after ASPDN while the ASP still looked ACTIVE to other threads. */
+    /** Field capture: DATA went out after ASPDN while the ASP still looked ACTIVE to other threads. */
     @Test
     public void stop_takesTheAspOutOfServiceBeforeAspDownIsWritten() throws Exception {
         final String[] stateAtAspDown = new String[1];

@@ -63,6 +63,7 @@ import org.mobicents.protocols.ss7.tcap.asn.comp.OperationCode;
 import org.mobicents.protocols.ss7.tcap.asn.comp.PAbortCauseType;
 import org.mobicents.protocols.ss7.tcap.asn.comp.Reject;
 import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnError;
+import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnResult;
 import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnResultLast;
 import org.mobicents.protocols.ss7.tcap.asn.comp.ReturnResultProblemType;
 import org.mobicents.protocols.ss7.tcap.asn.comp.TCContinueMessage;
@@ -300,6 +301,38 @@ public class RemoteRejectTest extends SccpHarness {
             assertEquals(inv.getInvokeId(), answer.get(0).getInvokeId());
         }
         assertEquals(d, released.poll(5, TimeUnit.SECONDS));
+    }
+
+    /**
+     * Field capture: a result in two parts, ReturnResult (not last) in the first CONTINUE and ReturnResultLast in an END that
+     * follows at once, without a message of ours in between. The invocation stays open until the last part.
+     */
+    @Test
+    public void resultInContinueThenLastInEnd() throws Exception {
+        Dialog d = stack.getProvider().getNewDialog(localAddress, peerAddress);
+        Invoke sent = invoke(d);
+        begin(d, MT_ACN, sent);
+        pollPeer();
+
+        String part = String.format("0b0201%02x300602012c0401", sent.getInvokeId() & 0xFF);
+        sendRaw(message(0x65, "480400000033", d, AARE_ACCEPTED + "6c0da7" + part + "01"));
+        sendRaw(message(0x64, "", d, "6c0da2" + part + "02"));
+
+        TCContinueIndication first = continues.poll(5, TimeUnit.SECONDS);
+        assertNotNull("no TC-CONTINUE", first);
+        assertEquals(1, first.getComponents().size());
+        ReturnResult result = (ReturnResult) first.getComponents().get(0);
+        assertEquals(sent.getInvokeId(), result.getInvokeId());
+        assertArrayEquals(new byte[] { 1 }, result.getParameter().getData());
+
+        TCEndIndication end = pollEnd();
+        assertEquals(1, end.getComponents().size());
+        ReturnResultLast last = (ReturnResultLast) end.getComponents().get(0);
+        assertEquals(sent.getInvokeId(), last.getInvokeId());
+        assertArrayEquals(new byte[] { 2 }, last.getParameter().getData());
+
+        assertEquals(d, released.poll(5, TimeUnit.SECONDS));
+        assertTrue("sent to the peer", peer.isEmpty());
     }
 
     /** Field capture: END with a ReturnError (absentSubscriberSM) for our Invoke and the peer's own Invoke (informServiceCentre). */

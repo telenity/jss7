@@ -27,10 +27,10 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 /**
- * Field flows from SGW/STP captures (each test gives the capture date and message sequence), replayed against an
+ * Field flows from SGW/STP captures (each test gives the message sequence), replayed against an
  * ASP-side jSS7 (Functionality.AS, SE). SG messages go through the real handlers ({@link AspFactoryImpl#read});
  * jSS7 sends its own ASP Active on ASPUP_ACK; ASP Down is done as {@code AspFactoryImpl.stop()} does. Point codes
- * are the ones in the captures. Tests in the last group are not from a capture; they use the same harness.
+ * are made up. Tests in the last group are not from a capture; they use the same harness.
  */
 public class RealCaptureScenarioTest {
 
@@ -43,7 +43,7 @@ public class RealCaptureScenarioTest {
         routes = mgmt.getRouteManagement();
     }
 
-    /** Capture taken 09-10-2026: ASPUP_ACK + NTFY(Insufficient ASP), then ASPAC_ACK, no AS-ACTIVE NTFY. */
+    /** Field capture: ASPUP_ACK + NTFY(Insufficient ASP), then ASPAC_ACK, no AS-ACTIVE NTFY. */
     @Test
     public void activatesOnTheAckNotOnInsufficientAspNtfy() throws Exception {
         AsImpl as = newAs("AS_1", 1001);
@@ -62,7 +62,7 @@ public class RealCaptureScenarioTest {
         assertSame(as, routes.getAsForRoute(1001, -1, -1, 0));
     }
 
-    /** Captures taken 09-10-2026 and 19-12-2024: ASPUP_ACK + NTFY(AS-INACTIVE), ASPAC_ACK + NTFY(AS-ACTIVE) in one packet. */
+    /** Field captures: ASPUP_ACK + NTFY(AS-INACTIVE), ASPAC_ACK + NTFY(AS-ACTIVE) in one packet. */
     @Test
     public void ackAndAsActiveNtfyResumeOnce() throws Exception {
         AsImpl as = newAs("AS_1", 1001);
@@ -78,7 +78,7 @@ public class RealCaptureScenarioTest {
         assertEquals(Collections.singletonList(1001), mgmt.resumed);
     }
 
-    /** Capture taken 09-10-2026, second instance: DUNA(1009) 12 s after the other instance's ASPDN, DAVA(1009) 55 s later. */
+    /** Field capture, second instance: DUNA(1009) 12 s after the other instance's ASPDN, DAVA(1009) 55 s later. */
     @Test
     public void otherInstanceGetsDunaThenDava() throws Exception {
         AsImpl as = newAs("AS_2", 1009);
@@ -95,8 +95,8 @@ public class RealCaptureScenarioTest {
     }
 
     /**
-     * Captures taken 14-11-2025, 13/15-08-2025 and 06-10-2026: no NTFY. The SG audits our own PC (1011) with DAUD
-     * between ASPAC and its Ack, then sends DUNA(1011). Two of the 14-11-2025 captures end with our ASP Down.
+     * Field captures: no NTFY. The SG audits our own PC (1011) with DAUD
+     * between ASPAC and its Ack, then sends DUNA(1011). Two of the captures end with our ASP Down.
      */
     @Test
     public void noNtfyAndPeerAuditOfOurOwnPc() throws Exception {
@@ -122,7 +122,7 @@ public class RealCaptureScenarioTest {
         assertNull(routes.getAsForRoute(1012, -1, -1, 0));
     }
 
-    /** Capture taken 19-12-2024: DUNA(1010) from both SGs 33 ms apart, DAVA(1010) from both ~30 s later. */
+    /** Field capture: DUNA(1010) from both SGs 33 ms apart, DAVA(1010) from both ~30 s later. */
     @Test
     public void dunaFromBothSgsThenDava() throws Exception {
         AsImpl viaSg1 = newAs("AS_SG1", 1010);
@@ -146,7 +146,7 @@ public class RealCaptureScenarioTest {
     }
 
     /**
-     * Capture taken 19-12-2024: our ASP goes inactive (here via an unsolicited ASPIA_ACK; jSS7 never sends
+     * Field capture: our ASP goes inactive (here via an unsolicited ASPIA_ACK; jSS7 never sends
      * ASPIA), NTFY(AS-PENDING), NTFY(AS-INACTIVE) 2 s later; T(r) takes the AS out; ASPAC_ACK + NTFY(AS-ACTIVE)
      * bring it back. PAUSE comes with the ASPIA_ACK, once.
      */
@@ -175,7 +175,7 @@ public class RealCaptureScenarioTest {
     }
 
     /**
-     * Captures taken 06-05-2025: routes 1001->AS_1, 1002->AS_2, 1003->AS_3; the 1003
+     * Field captures: routes 1001->AS_1, 1002->AS_2, 1003->AS_3; the 1003
      * association never comes up. STPs 1001 and 1002 broadcast DAVA(1005, 1006, 1003, 1004).
      */
     @Test
@@ -197,7 +197,7 @@ public class RealCaptureScenarioTest {
     }
 
     /**
-     * Captures taken 07-12-2021 and 26-07-2024: the AS is already active via other ASPs, so the SG reports AS-ACTIVE with the
+     * Field captures: the AS is already active via other ASPs, so the SG reports AS-ACTIVE with the
      * ASPUP_ACK, before our ASP Active (RFC 4666 4.3.4.5). Route selection waits for our ASPAC_ACK.
      */
     @Test
@@ -217,7 +217,7 @@ public class RealCaptureScenarioTest {
         assertEquals(Collections.singletonList(1008), mgmt.resumed);
     }
 
-    /** Capture taken 26-07-2024: ASPUP_ACK + NTFY(AS-PENDING) [+ NTFY(AS-ACTIVE)] before our ASP Active. */
+    /** Field capture: ASPUP_ACK + NTFY(AS-PENDING) [+ NTFY(AS-ACTIVE)] before our ASP Active. */
     @Test
     public void asPendingNtfyAfterAspUpIsIgnored() throws Exception {
         AsImpl as = newAs("AS_MSC", 1013);
@@ -236,7 +236,7 @@ public class RealCaptureScenarioTest {
     }
 
     /**
-     * Capture taken 07-12-2021: ~4 s after activation every ASP gets DAVA for 3 PCs with no DUNA before. RESUME goes to
+     * Field capture: ~4 s after activation every ASP gets DAVA for 3 PCs with no DUNA before. RESUME goes to
      * the user only when the DPC status changes (RFC 4666 1.3.2.5).
      */
     @Test
@@ -261,7 +261,7 @@ public class RealCaptureScenarioTest {
     }
 
     /**
-     * Captures taken 21-10-2020 and 23-10-2020 (PC 1007): DUNA(1007), DAVA 7 s later; then the
+     * Field captures (PC 1007): DUNA(1007), DAVA 7 s later; then the
      * operator blocks our ASP at the SG: unsolicited ASPIA_ACK, 0.8 s later NTFY(AS-PENDING) + NTFY(AS-INACTIVE) in
      * one packet, and our re-sent ASP Active draws ERR "Refused - Management Blocking" (RFC 4666 3.8.1).
      */
@@ -295,7 +295,7 @@ public class RealCaptureScenarioTest {
     }
 
     /**
-     * Captures taken 02-12-2019: this SG re-reports destination state on
+     * Field captures: this SG re-reports destination state on
      * activation: ASPAC_ACK + NTFY(AS-ACTIVE) + DUNA for 8 PCs in one packet. Only routed DPCs are affected; our
      * routes there are 1014/1015, 1016 stands in for a routed PC in the list.
      */
@@ -321,7 +321,7 @@ public class RealCaptureScenarioTest {
 
     /**
      * The SG forces our ASP inactive (unsolicited ASPIA_ACK, RFC 4666 4.3.4.4) while the AS stays active via
-     * another ASP, so no NTFY follows (this much seen in a capture taken 30-09-2020). Our AS must no longer be selected,
+     * another ASP, so no NTFY follows (this much seen in a field capture). Our AS must no longer be selected,
      * its DPC is paused, and jSS7 sends ASP Active again.
      */
     @Test
